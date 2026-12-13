@@ -92,9 +92,10 @@ jobs:
           adb shell dumpsys accessibility > results/accessibility-after.txt
           adb exec-out run-as "$pkg" cat files/qa-accessibility.txt > results/accessibility-during.txt 2>/dev/null || true
           grep -iE 'bind|Lumi|crash|UiAutomation' results/accessibility-during.txt | head -30
-          adb logcat -d -s LumiVisionQA:I AndroidRuntime:E TestRunner:I AccessibilityManagerService:I > results/qa.log
+          adb logcat -d -s LumiCapture:I LumiVisionQA:I AndroidRuntime:E TestRunner:I AccessibilityManagerService:I > results/qa.log
           cat results/qa.log
           adb exec-out screencap -p > results/final.png
+          adb exec-out run-as "$pkg" cat files/qa-failure.png > results/failure.png 2>/dev/null || true
           for img in input0 result0 input1 result1; do
             adb exec-out run-as "$pkg" cat "files/qa-$img.png" > "results/$img.png"
           done

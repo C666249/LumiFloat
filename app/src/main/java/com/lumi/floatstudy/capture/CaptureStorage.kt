@@ -13,16 +13,18 @@ object CaptureStorage {
         folder(context).listFiles()?.filter { it.name.startsWith("clip_") &&
             now - it.lastModified() !in 0 until RetryFrame.TTL_MS }?.forEach { it.delete() }
     }
-    fun discard(context: Context, path: String) {
+    private fun localFile(context: Context, path: String): File? = runCatching {
         val file = File(path)
-        if (file.parentFile == folder(context) && file.name.startsWith("clip_") &&
-            file.isFile && file.canonicalPath == file.absolutePath) file.delete()
-    }
+        // Android may canonicalise /data/user/0 as /data/data in File.createTempFile.
+        // Check against the *canonical app directory*, not the spelling of its parent.
+        val parent = folder(context).canonicalFile
+        file.takeIf { it.name.startsWith("clip_") && it.name.endsWith(".jpg") && it.isFile &&
+            it.parentFile?.canonicalFile == parent && it.canonicalFile == File(parent,it.name) }
+    }.getOrNull()
+    fun discard(context: Context, path: String) { localFile(context, path)?.delete() }
     fun owned(context: Context, path: String): Boolean {
-        val file = File(path)
-        return file.parentFile == folder(context) && file.name.startsWith("clip_") &&
-            file.isFile && file.canonicalPath == file.absolutePath &&
-            System.currentTimeMillis() - file.lastModified() in 0 until RetryFrame.TTL_MS
+        val file = localFile(context, path) ?: return false
+        return System.currentTimeMillis() - file.lastModified() in -1000L until RetryFrame.TTL_MS
     }
 
     fun save(context: Context, bitmap: Bitmap): String {

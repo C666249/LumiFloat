@@ -76,10 +76,14 @@ class LumiScreenshotAccessibilityService : AccessibilityService() {
                                     }
                                 }
                             } catch (e: Exception) {
+                                if (service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                                    android.util.Log.w("LumiCapture", "bitmap.failure: ${e.javaClass.simpleName}")
                                 service.mainExecutor.execute { onFailure("截图失败：无法读取画面") }
                             } finally { buffer.close() }
                         }
                         override fun onFailure(errorCode: Int) {
+                            if (service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                                android.util.Log.w("LumiCapture", "screenshot.failure code=$errorCode")
                             service.mainExecutor.execute { onFailure(when (errorCode) {
                                 AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "操作过快，请稍后重新截图"
                                 AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> "无障碍服务已失去权限，请重新开启"

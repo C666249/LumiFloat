@@ -45,6 +45,7 @@ class VisionOrbTest {
         val until = SystemClock.elapsedRealtime() + 15000
         while (!pred()) {
             check(SystemClock.elapsedRealtime() < until) {
+                screenshot("failure")
                 val dump = qaShell("dumpsys accessibility")
                 File(ctx.filesDir, "qa-accessibility.txt").writeText(dump)
                 android.util.Log.w("LumiVisionQA", "Windows: ${nodes().map { it.first }.take(16)}")
@@ -126,6 +127,7 @@ class VisionOrbTest {
             StudyEngine.ui.collect { stages.add(it.stage) }
         }
         val fake = OkHttpClient.Builder().addInterceptor { chain ->
+            android.util.Log.i("LumiVisionQA", "Reached fixture transport")
             val req = chain.request()
             val index = calls.incrementAndGet()
             val buffer = Buffer()
@@ -189,6 +191,7 @@ class VisionOrbTest {
                 screenshot("input$i")
                 check(calls.get() == i)
                 val orb = nodes().first { it.first.startsWith("Lumi 悬浮球") }.second
+                android.util.Log.i("LumiVisionQA","Injected tap at ${orb.centerX()},${orb.centerY()} for bounds=$orb")
                 tap(orb)
                 waitFor("result $i") {
                     StudyEngine.ui.value.answer?.answer == a || StudyEngine.ui.value.stage == WorkStage.FAILED

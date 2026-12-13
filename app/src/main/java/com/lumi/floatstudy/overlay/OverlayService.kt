@@ -72,7 +72,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     override val viewModelStore = ViewModelStore()
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
-    private var bubble: ComposeView? = null
+    private var bubble: View? = null
     private var panel: ComposeView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var peek: ComposeView? = null
@@ -98,6 +98,10 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     private fun snapshotConsent() {
         permit = com.lumi.floatstudy.capture.VisionPermit(CapturePreferences.allowed(this),
             android.os.SystemClock.elapsedRealtime())
+    }
+    private fun trace(event: String) {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            android.util.Log.i("LumiCapture", event)
     }
     private var captureInFlight = false
     private var projectionPending = false
@@ -166,12 +170,17 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                 .coerceIn(dp(42),(display.heightPixels-size-dp(40)).coerceAtLeast(dp(42)))
         }
         bubbleParams=lp
-        val view=ComposeView(this).apply {
+        // ComposeView is a ViewGroup: its Compose child can consume the stream
+        // before a View.OnTouchListener attached to the group receives ACTION_DOWN.
+        // Intercept on the orb's own 54dp surface only, keeping one owner through UP.
+        val view = object : android.widget.FrameLayout(this) {
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
+        }
+        view.addView(ComposeView(this).apply {
             attachOwners(this)
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            alpha = 1f
             setContent { FloatingOrb(orbPressed, orbRippleSerial) }
-        }
+        })
         installOrbGestures(view)
         try { wm.addView(view,lp); bubble=view }
         catch (_: Exception) { bubble=null }
@@ -186,6 +195,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
             val lp=bubbleParams ?: return@setOnTouchListener false
             when(event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    trace("orb.down")
                     dockMotion?.cancel()
                     startX=event.rawX;startY=event.rawY;lastX=startX;lastY=startY
                     moving=false; held=false
@@ -249,6 +259,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    trace("orb.up moving=$moving held=$held")
                     orbPressed = false
                     holdTask?.let(handler::removeCallbacks)
                     if (OrbDismissGesture.shouldDismiss(held, moving, deleteArmed)) {
@@ -387,6 +398,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
             enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                 LumiScreenshotAccessibilityService.isEnabled(this) else false,
             connected = LumiScreenshotAccessibilityService.isReady())
+        trace("route=$route")
         when (route) {
             CaptureRoute.ACCESSIBILITY -> captureAccessibility(request)
             CaptureRoute.WAIT_FOR_SERVICE -> handler.postDelayed({
@@ -416,8 +428,10 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                 captureUnavailable(request, "无障碍截图响应超时。请稍后重试，或在工具台选择系统授权截图。")
             }
             handler.postDelayed(timeout, 4000)
+            trace("accessibility.request retry=$retried")
             LumiScreenshotAccessibilityService.capture(
                 onSuccess = { path ->
+                    trace("accessibility.frame received owned=${CaptureStorage.owned(this,path)}")
                     handler.removeCallbacks(timeout)
                     if (request == captureSerial && captureInFlight) {
                         captureInFlight = false
@@ -425,6 +439,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     } else runCatching { java.io.File(path).delete() }
                 },
                 onFailure = { message ->
+                    trace("accessibility.failure")
                     handler.removeCallbacks(timeout)
                     if (request == captureSerial && captureInFlight) {
                         // Rate-limit errors are temporary; retry once before prompting.
@@ -452,6 +467,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         }
         val allowed = CapturePreferences.allowed(this, selected)
         val direct = intent?.consume(allowed, android.os.SystemClock.elapsedRealtime()) == true
+        trace("capture.route direct=$direct consent=${allowed != null}")
         if (!direct && (allowed != null || intent?.target != null)) {
             showCrop(path) // Never silently change the selected destination after the tap.
             return
