@@ -710,9 +710,22 @@ private fun ResultContent(
                     onStop = if (solving) ({ StudyEngine.cancel() }) else null,
                     showInlineBrandIcon = false)
             }
+            if (state.directImage) {
+                // Actual host state only: do not simulate OCR or internal reasoning.
+                val traceLabel = when {
+                    solved -> "截图已发送 · 题目与解析已返回（AI 推断）"
+                    solveFailed -> "视觉识题未完成"
+                    else -> "已取得截图 · 正在请求视觉模型"
+                }
+                Text(traceLabel, Modifier.padding(horizontal = 9.dp),
+                    color = SoftText, style = MaterialTheme.typography.labelSmall)
+            }
             if (state.error.isNotBlank()) {
                 Text(state.error, Modifier.padding(horizontal = 8.dp),
                     color = Danger, style = MaterialTheme.typography.bodySmall)
+                if (state.directImage && state.screenshotPath != null && !busy) {
+                    TextButton(onClick = { StudyEngine.rerun() }) { Text("重试原图识题") }
+                }
             }
             state.answer?.let { answer ->
                 // The completed-status row above already carries the tiny brand mark.
@@ -725,7 +738,7 @@ private fun ResultContent(
                         topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 21.dp))
                     .padding(15.dp)) {
                     Column(Modifier.bringIntoViewRequester(answerFocus)) {
-                        Text("答案", color = Lavender, fontWeight = FontWeight.SemiBold,
+                        Text("AI 推断 · 答案", color = Lavender, fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(7.dp))
                         MarkdownRichText(markdown = answer.answer, color = Ink,

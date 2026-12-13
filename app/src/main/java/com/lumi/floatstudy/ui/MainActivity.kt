@@ -123,8 +123,17 @@ class MainActivity : ComponentActivity() {
                             val bitmap=contentResolver.openInputStream(it)?.use(BitmapFactory::decodeStream)
                             if(bitmap!=null) {
                                 val path=CaptureStorage.save(this,bitmap);bitmap.recycle()
-                                startActivity(Intent(this,CropActivity::class.java)
-                                    .putExtra(CropActivity.EXTRA_PATH,path))
+                                val model = StudyEngine.settings.models().firstOrNull { it.id == StudyEngine.settings.selected }
+                                if (Settings.canDrawOverlays(this) && model?.vision == true &&
+                                    com.lumi.floatstudy.capture.CapturePreferences.isDirectVision(this)) {
+                                    StudyEngine.solveImage(path)
+                                    startService(Intent(this, OverlayService::class.java)
+                                        .setAction(OverlayService.ACTION_SHOW_RESULT))
+                                    moveTaskToBack(true)
+                                } else {
+                                    startActivity(Intent(this,CropActivity::class.java)
+                                        .putExtra(CropActivity.EXTRA_PATH,path))
+                                }
                             }
                         } catch(e: Exception) {Toast.makeText(this,"图片导入失败",Toast.LENGTH_SHORT).show()}
                     }
@@ -327,7 +336,7 @@ private fun UpdateCenter() {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("应用内更新", color = Ink, fontWeight = FontWeight.SemiBold)
-                Text("当前 v0.5.8 · GitHub Release", color = SoftText,
+                Text("当前 v" + (LocalContext.current.packageManager.getPackageInfo(LocalContext.current.packageName, 0).versionName ?: "未知") + " · GitHub Release", color = SoftText,
                     style = MaterialTheme.typography.labelSmall)
             }
             TextButton(onClick = { editRepo = true }) { Text("来源") }

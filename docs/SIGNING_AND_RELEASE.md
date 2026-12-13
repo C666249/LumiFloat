@@ -37,7 +37,7 @@ LUMI_KEY_PASSWORD=YOUR_OWN_SECRET
 
 ## 版本和包名
 
-- Stable 始终 `com.lumi.floatstudy`。当前 v0.5.8 对应 `versionCode=20`；下一版必须大于 20。
+- Stable 始终 `com.lumi.floatstudy`。当前源码 v0.5.9 对应 `versionCode=21`；下一版必须大于 21。
 - Beta 始终 `com.lumi.floatstudy.beta`；与 Stable 独立安装与独立历史。Beta v0.5.8 对应 `versionCode=14`。
 - 先 `testDebugUnitTest`，再从本机签名构建、比对 SHA-256、真机覆盖升级。切勿为了排查签名卸载旧版：原有 AES-GCM 保护的 API Key 可能随 Android Keystore 清除。
 
@@ -54,4 +54,4 @@ LUMI_KEY_PASSWORD=YOUR_OWN_SECRET
 
 - 不更换 Stable / Beta 的 applicationId、原始签名、持久化存储命名。
 - 只在真实需要时迁移数据库及 API Key；不为了 UI 变化清空历史。
-- Release 不经 GitHub CI 重签；如需 CI 编译，编译产物视为未签署的构建验证品，而不是可覆盖安装的正式发行包。
+- GitHub Actions 正式发布仅使用历史原签名，经证书指纹门禁后签署。普通 Debug CI APK 不可用于覆盖旧版；参考 docs/GITHUB_ACTIONS_SIGNED_RELEASE.md。

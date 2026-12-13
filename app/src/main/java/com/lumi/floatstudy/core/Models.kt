@@ -27,6 +27,7 @@ data class WorkUi(
     val error: String = "",
     val fromCache: Boolean = false,
     val screenshotPath: String? = null,
+    val directImage: Boolean = false,
     val chatTurns: List<ChatTurn> = emptyList(),
     val chatLoading: Boolean = false,
     val chatError: String = "",

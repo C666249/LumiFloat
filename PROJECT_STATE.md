@@ -1,3 +1,11 @@
+## v0.5.9 · source iteration (versionCode 21)
+- Based on 0.5.8 online commit 63c98a470d3f5ed34c08e2b73d25f38871a6fd6f; preserve capture gestures, overlay, storage, app identity and original-key release pipeline.
+- Direct image response now uses explicit status, required fields and normal finish reason; ambiguous/unreadable/uncertain/malformed replies fail without recording an answer. Retry sends the same screenshot instead of a placeholder text.
+- Explicitly shared screenshots route directly when overlay permission and vision mode are available, otherwise preserve crop.
+- Display true request state and label model inference; no simulated OCR or internal thought. Existing lattice retained.
+- Version display and debug artifact names follow actual build version. CI and actual Agnes / device validation are separate; no claim of signed release until certificate match.
+- FMV release-and-preview-contract, continuous-motion-contract and Personal Agent Harness v0.3 adoption STUDY-01: incremental native adaptation; not a full Harness runtime integration.
+
 ## 当前版本：v0.5.7（stable，源码交付）
 - 工具台默认关闭的「自动识别题目」开关；开启后单击截图直接 OCR 提题并沿用旧解题链。
 - 无障碍已授权但服务暂时断连时不再触发逐次录屏授权；荣耀系统实际禁用无法由应用自动重新开启。

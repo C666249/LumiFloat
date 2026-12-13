@@ -50,12 +50,15 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -m1 "package: name='com.lumi.floatstudy'"
           mkdir -p out
-          cp "$APK" out/LumiFloat-Stable-V0.5.8-Debug-CI.apk
-          (cd out && sha256sum LumiFloat-Stable-V0.5.8-Debug-CI.apk > SHA256SUMS.txt)
+          VERSION="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          test -n "$VERSION"
+          NAME="LumiFloat-Stable-V${VERSION}-Debug-CI.apk"
+          cp "$APK" "out/$NAME"
+          (cd out && sha256sum "$NAME" > SHA256SUMS.txt)
           echo 'CI Debug APK uses runner signing; NEVER use it to update installed Stable.'
       - uses: actions/upload-artifact@v4
         with:
-          name: LumiFloat-v0.5.8-debug-NOT-UPGRADEABLE
+          name: LumiFloat-debug-NOT-UPGRADEABLE-${{ github.sha }}
           path: out/*
           if-no-files-found: error
           retention-days: 14

@@ -183,7 +183,7 @@ object StudyEngine {
             return
         }
         _ui.value = WorkUi(stage = WorkStage.THINKING,
-            question = "正在从截图中定位题目…", screenshotPath = path,
+            question = "正在从截图中定位题目…", screenshotPath = path, directImage = true,
             selectedModel = model.id, solveStartedElapsedMs = SystemClock.elapsedRealtime())
         runJob = scope.launch {
             try {
@@ -253,6 +253,10 @@ object StudyEngine {
     fun rerun(withVision: Boolean? = null) {
         if (withVision != null) settings.preferVision = withVision
         val current = _ui.value
+        if (current.directImage && current.screenshotPath != null) {
+            solveImage(current.screenshotPath)
+            return
+        }
         // Re-run must bypass cache for a fresh attempt when user requests another answer.
         val oldCache = settings.includeCache
         settings.includeCache = false
