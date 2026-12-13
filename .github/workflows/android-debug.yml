@@ -1,11 +1,29 @@
-name: Build Lumi Debug APK
+name: LumiFloat Android CI · Debug verification
+
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - '.github/workflows/android-debug.yml'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lumi-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -13,17 +31,31 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Install Android SDK 35
+        shell: bash
         run: |
+          set -euo pipefail
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -1)
           test -n "$SDKMANAGER"
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Compile and test
+      - name: Build and unit-test (not a Stable signed release)
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Check APK identity and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -m1 "package: name='com.lumi.floatstudy'"
+          mkdir -p out
+          cp "$APK" out/LumiFloat-Stable-V0.5.8-Debug-CI.apk
+          (cd out && sha256sum LumiFloat-Stable-V0.5.8-Debug-CI.apk > SHA256SUMS.txt)
+          echo 'CI Debug APK uses runner signing; NEVER use it to update installed Stable.'
       - uses: actions/upload-artifact@v4
         with:
-          name: LumiFloat-versioned-debug-apk
-          path: app/build/outputs/apk/debug/*-Debug.apk
+          name: LumiFloat-v0.5.8-debug-NOT-UPGRADEABLE
+          path: out/*
           if-no-files-found: error
+          retention-days: 14
