@@ -19,3 +19,5 @@ release-signing.properties
 *.key
 .env
 .env.*
+
+.kotlin/

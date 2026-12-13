@@ -8,8 +8,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -276,13 +274,17 @@ fun OverlayPanel(mode: PanelMode, onClose: () -> Unit, onCapture: () -> Unit,
                         Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFFFCFCFF))) {
                             AnimatedContent(targetState=currentPage,
                                 transitionSpec={
-                                    (fadeIn(tween(if(reduce) 1 else 140)) +
-                                        slideInHorizontally(initialOffsetX={it/12},
-                                            animationSpec=tween(if(reduce) 1 else 175))) togetherWith
-                                        (fadeOut(tween(if(reduce) 1 else 105)) +
-                                            slideOutHorizontally(targetOffsetX={-it/12},
-                                                animationSpec=tween(if(reduce) 1 else 155)))
+                                    // Keep the outgoing layer opaque. The incoming page
+                                    // covers it continuously; no mid-transition blank frame.
+                                    val ms = if (reduce) 0 else 210
+                                    val direction = if (targetState == PanelMode.MENU) -1 else 1
+                                    ((fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) {
+                                        direction * it / 10
+                                    }) togetherWith slideOutHorizontally(tween(ms)) {
+                                        -direction * it / 16
+                                    }).using(null)
                                 }, label="unified floating workstation") { page ->
+                                Box(Modifier.fillMaxSize().background(Color(0xFFFCFCFF))) {
                                 when(page) {
                                     PanelMode.MENU -> ToolMenu(onCapture,onLegacyCapture,onPaste,onSettings,onResult)
                                     PanelMode.PASTE -> PasteContent(onResult,pasteDraft,{pasteDraft=it})
@@ -290,6 +292,7 @@ fun OverlayPanel(mode: PanelMode, onClose: () -> Unit, onCapture: () -> Unit,
                                     PanelMode.RESULT -> ResultContent(onCapture,onPaste,onSettings,
                                         followUpDraft, { followUpDraft = it })
                                     PanelMode.NONE -> Unit
+                                }
                                 }
                             }
                         }
@@ -406,7 +409,7 @@ private fun ToolMenu(
 ) {
     val context = LocalContext.current
     var autoScreenshot by remember { mutableStateOf(CapturePreferences.isAutomatic(context)) }
-    var directVision by remember { mutableStateOf(CapturePreferences.isDirectVision(context)) }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)
@@ -436,20 +439,7 @@ private fun ToolMenu(
                 Icon(Icons.Rounded.ChevronRight, null, tint = SoftText)
             }
         }
-        GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 15.dp, vertical = 10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("视觉直传 · 截图即答", color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("支持图片的模型：整屏截图直接发给 AI，不经 OCR 或框选。截图可能包含隐私信息。",
-                        color = SoftText, style = MaterialTheme.typography.labelSmall)
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(checked = directVision, onCheckedChange = { enabled ->
-                    directVision = enabled
-                    CapturePreferences.setDirectVision(context, enabled)
-                })
-            }
-        }
+        VisionControls()
         GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 15.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -464,7 +454,7 @@ private fun ToolMenu(
                 })
             }
         }
-        Text("截图只会在你主动触发后执行。", color = SoftText,
+        Text("自动 OCR 只提交提取的题目文字，不会附带整屏原图。截图只在主动点击后进行。", color = SoftText,
             style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(12.dp))
     }
@@ -580,7 +570,7 @@ private fun SettingsContent(onResult: () -> Unit) {
                 accent = active, padding = PaddingValues(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumiIconTile({ Icon(if (m.vision) Icons.Rounded.Visibility else Icons.Rounded.SmartToy, null, tint = Lavender) })
+                    LumiIconTile({ Icon(if (m.acceptsImages) Icons.Rounded.Visibility else Icons.Rounded.SmartToy, null, tint = Lavender) })
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -667,15 +657,10 @@ private fun ResultContent(
 ) {
     val state by StudyEngine.ui.collectAsState()
     val scroll = rememberScrollState()
-    val answerFocus = remember { BringIntoViewRequester() }
-    // Once the model finishes a question, reveal the actual answer immediately,
-    // not the top of a potentially long OCR question or the bottom of the analysis.
-    LaunchedEffect(state.answer) {
-        if (state.answer != null) {
-            withFrameNanos { }
-            delay(90)
-            answerFocus.bringIntoView()
-        }
+    // A finished result *replaces* its pending prompt. Never draw the complete
+    // question twice, then jump over it via a delayed bringIntoView callback.
+    LaunchedEffect(state.solveStartedElapsedMs, state.answer?.time) {
+        if (state.chatTurns.isEmpty()) scroll.scrollTo(0)
     }
     val busy = state.chatLoading || state.stage == WorkStage.THINKING ||
         state.stage == WorkStage.RECOGNIZING
@@ -691,7 +676,7 @@ private fun ResultContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Keep 0.5.2 solve/ask/network/context pipeline unchanged. Only move
             // the 3x3 status row below its triggering question in the scroll view.
-            if (state.question.isNotBlank()) {
+            if (state.question.isNotBlank() && state.answer == null && !state.directImage) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(state.question, Modifier.fillMaxWidth(.88f)
                         .clip(RoundedCornerShape(18.dp)).background(Color(0xFFF0ECFF))
@@ -713,12 +698,20 @@ private fun ResultContent(
             if (state.directImage) {
                 // Actual host state only: do not simulate OCR or internal reasoning.
                 val traceLabel = when {
-                    solved -> "截图已发送 · 题目与解析已返回（AI 推断）"
+                    solved -> "已返回识题结果 · 请核对原题"
                     solveFailed -> "视觉识题未完成"
-                    else -> "已取得截图 · 正在请求视觉模型"
+                    state.screenshotPath == null -> "正在准备题图"
+                    else -> state.question
                 }
                 Text(traceLabel, Modifier.padding(horizontal = 9.dp),
                     color = SoftText, style = MaterialTheme.typography.labelSmall)
+            }
+            if (state.batchResults.isNotEmpty()) {
+                state.batchResults.forEachIndexed { index, item ->
+                    Text("${index + 1} · AI 推断", color = SoftText,
+                        style = MaterialTheme.typography.bodySmall)
+                    CompactAnswer(item)
+                }
             }
             if (state.error.isNotBlank()) {
                 Text(state.error, Modifier.padding(horizontal = 8.dp),
@@ -737,7 +730,7 @@ private fun ResultContent(
                     .border(.8.dp, Hairline, RoundedCornerShape(topStart = 8.dp,
                         topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 21.dp))
                     .padding(15.dp)) {
-                    Column(Modifier.bringIntoViewRequester(answerFocus)) {
+                    Column {
                         Text("AI 推断 · 答案", color = Lavender, fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(7.dp))
@@ -748,7 +741,7 @@ private fun ResultContent(
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider(color = Hairline)
                     Spacer(Modifier.height(11.dp))
-                    Text("原题", color = SoftText, fontWeight = FontWeight.SemiBold,
+                    Text(if (state.directImage) "识别题目" else "原题", color = SoftText, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(5.dp))
                     Text(answer.question, color = Ink, style = MaterialTheme.typography.bodyMedium)

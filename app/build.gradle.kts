@@ -23,8 +23,9 @@ android {
         applicationId = "com.lumi.floatstudy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.5.9"
+        versionCode = 22
+        versionName = "0.5.10"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         create("lumiOriginalRelease") {
@@ -74,6 +75,8 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

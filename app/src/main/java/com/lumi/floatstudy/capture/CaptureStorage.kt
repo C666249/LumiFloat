@@ -2,14 +2,59 @@ package com.lumi.floatstudy.capture
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import java.io.File
 
 object CaptureStorage {
+    private fun folder(context: Context) = File(context.cacheDir, "capture")
+    fun cleanup(context: Context) {
+        val now = System.currentTimeMillis()
+        folder(context).listFiles()?.filter { it.name.startsWith("clip_") &&
+            now - it.lastModified() !in 0 until RetryFrame.TTL_MS }?.forEach { it.delete() }
+    }
+    fun owned(context: Context, path: String): Boolean {
+        val file = File(path)
+        return file.parentFile == folder(context) && file.name.startsWith("clip_") &&
+            file.isFile && file.canonicalPath == file.absolutePath &&
+            System.currentTimeMillis() - file.lastModified() in 0 until RetryFrame.TTL_MS
+    }
+
     fun save(context: Context, bitmap: Bitmap): String {
-        val dir = File(context.cacheDir, "capture").apply { mkdirs() }
+        val dir = folder(context).apply { mkdirs() }
+        cleanup(context)
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(9)?.forEach { it.delete() }
-        val path = File(dir, "clip_${System.currentTimeMillis()}.jpg")
-        path.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-        return path.absolutePath
+        val path = File.createTempFile("clip_", ".jpg", dir)
+        try {
+            path.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it)) }
+            return path.absolutePath
+        } catch (e: Exception) {
+            path.delete()
+            throw e
+        }
+    }
+
+    /** Decode only an explicitly shared content URI; cap bytes and sampled pixels before allocation. */
+    fun importImage(context: Context, uri: Uri): String {
+        require(uri.scheme == "content" && uri.authority != "${context.packageName}.fileprovider")
+        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            val buffer = ByteArray(32_768)
+            val out = java.io.ByteArrayOutputStream()
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                require(out.size() + count <= 12 * 1024 * 1024) { "图片大于 12 MB，请先压缩" }
+                out.write(buffer, 0, count)
+            }
+            out.toByteArray()
+        }
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        require(options.outWidth in 1..30_000 && options.outHeight in 1..30_000) { "无法读取图片尺寸" }
+        while (options.outWidth / options.inSampleSize > 3200 ||
+            options.outHeight / options.inSampleSize > 3200) options.inSampleSize *= 2
+        options.inJustDecodeBounds = false
+        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+        return try { save(context, bitmap) } finally { bitmap.recycle() }
     }
 }

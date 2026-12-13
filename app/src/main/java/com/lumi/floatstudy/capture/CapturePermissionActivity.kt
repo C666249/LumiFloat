@@ -45,8 +45,7 @@ class CapturePermissionActivity : Activity() {
             addAction(ScreenCaptureService.ACTION_READY)
             addAction(ScreenCaptureService.ACTION_ERROR)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(resultReceiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(resultReceiver, filter)
+        ContextCompat.registerReceiver(this, resultReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         @Suppress("DEPRECATION")

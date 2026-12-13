@@ -9,7 +9,16 @@ data class AiModel(
     val modelId: String,
     val vision: Boolean,
     val maxTokens: Int = 1100
-)
+) {
+    /** Only opt-in custom providers or exact documented DeepSeek models accept pictures. */
+    val acceptsImages: Boolean get() {
+        if (!vision || modelId.isBlank()) return false
+        val endpoint = ApiUrl.endpoint(baseUrl) ?: return false
+        val host = java.net.URI(endpoint).host.lowercase()
+        return if (host == "api.deepseek.com") modelId in setOf("deepseek-flash", "deepseek-v4-flash-vision-exp")
+        else true
+    }
+}
 
 data class Answer(
     val answer: String,
@@ -28,6 +37,7 @@ data class WorkUi(
     val fromCache: Boolean = false,
     val screenshotPath: String? = null,
     val directImage: Boolean = false,
+    val batchResults: List<Answer> = emptyList(),
     val chatTurns: List<ChatTurn> = emptyList(),
     val chatLoading: Boolean = false,
     val chatError: String = "",

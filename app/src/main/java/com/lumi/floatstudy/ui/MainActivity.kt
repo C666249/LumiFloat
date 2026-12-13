@@ -35,6 +35,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.lumi.floatstudy.capture.CaptureStorage
+import com.lumi.floatstudy.capture.CapturePreferences
+import com.lumi.floatstudy.capture.VisionTarget
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lumi.floatstudy.capture.LumiScreenshotAccessibilityService
 import com.lumi.floatstudy.capture.CropActivity
 import com.lumi.floatstudy.core.*
@@ -109,35 +115,52 @@ class MainActivity : ComponentActivity() {
         startService(Intent(this,OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
         Toast.makeText(this,"已关闭悬浮球",Toast.LENGTH_SHORT).show()
     }
+    private fun confirmSharedImages(images: List<Uri>) {
+        if (images.size !in 1..6 || images.any { it.scheme != "content" }) {
+            Toast.makeText(this, "请一次分享 1 到 6 张图片", Toast.LENGTH_LONG).show()
+            return
+        }
+        val model = CapturePreferences.selected()
+        val target = VisionTarget.from(model)
+        val ready = Settings.canDrawOverlays(this) && target != null
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("确认这次分享 · ${images.size} 张题图")
+            .setMessage(if (ready)
+                "将依次发送给 ${model?.title}（${target?.endpoint}）。每张最多一次请求，可能含隐私信息，或产生模型费用。不会自动发送其他图片。"
+                else "请先开启悬浮窗并配置视觉模型。单张图片也可以先手动框选。")
+            .setNegativeButton("取消", null)
+        if (ready && target != null) dialog.setPositiveButton("发送并识题") { _, _ ->
+            if (!Settings.canDrawOverlays(this) || target != VisionTarget.from(CapturePreferences.selected())) {
+                Toast.makeText(this,"权限或模型已更改，请重新分享",Toast.LENGTH_SHORT).show()
+                return@setPositiveButton
+            }
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_SHOW_RESULT))
+            StudyEngine.solveShared(images, target)
+            moveTaskToBack(true)
+        }
+        if (images.size == 1) dialog.setNeutralButton("先框选") { _, _ ->
+            lifecycleScope.launch {
+                try {
+                    val path = withContext(Dispatchers.IO) { CaptureStorage.importImage(this@MainActivity, images.single()) }
+                    startActivity(Intent(this@MainActivity,CropActivity::class.java)
+                        .putExtra(CropActivity.EXTRA_PATH,path))
+                } catch (_: Exception) { Toast.makeText(this@MainActivity,"图片导入失败",Toast.LENGTH_SHORT).show() }
+            }
+        }
+        dialog.show()
+    }
+
     private fun processShare(intent: Intent?) {
         if(intent==null) return
         when(intent.action) {
-            Intent.ACTION_SEND -> {
-                if(intent.type?.startsWith("image/")==true) {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                if (intent.type?.startsWith("image/") == true) {
                     @Suppress("DEPRECATION")
-                    val uri: Uri? = if(Build.VERSION.SDK_INT>=33)
-                        intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri::class.java)
-                    else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                    uri?.let {
-                        try {
-                            val bitmap=contentResolver.openInputStream(it)?.use(BitmapFactory::decodeStream)
-                            if(bitmap!=null) {
-                                val path=CaptureStorage.save(this,bitmap);bitmap.recycle()
-                                val model = StudyEngine.settings.models().firstOrNull { it.id == StudyEngine.settings.selected }
-                                if (Settings.canDrawOverlays(this) && model?.vision == true &&
-                                    com.lumi.floatstudy.capture.CapturePreferences.isDirectVision(this)) {
-                                    StudyEngine.solveImage(path)
-                                    startService(Intent(this, OverlayService::class.java)
-                                        .setAction(OverlayService.ACTION_SHOW_RESULT))
-                                    moveTaskToBack(true)
-                                } else {
-                                    startActivity(Intent(this,CropActivity::class.java)
-                                        .putExtra(CropActivity.EXTRA_PATH,path))
-                                }
-                            }
-                        } catch(e: Exception) {Toast.makeText(this,"图片导入失败",Toast.LENGTH_SHORT).show()}
-                    }
-                } else {
+                    val images = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
+                        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                    else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                    confirmSharedImages(images.distinct())
+                } else if (intent.action == Intent.ACTION_SEND) {
                     intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf{it.isNotBlank()}?.let {
                         startActivity(Intent(this,PasteActivity::class.java).putExtra(PasteActivity.EXTRA_TEXT,it))
                     }
@@ -254,6 +277,7 @@ private fun HomeScreen(
             }
         }
 
+        VisionControls()
         SectionEyebrow("SYSTEM READINESS", Modifier.padding(start = 4.dp, top = 2.dp))
         GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
             PermissionRow(
@@ -312,12 +336,17 @@ private fun HomeScreen(
                     }
                     ui.answer?.let { LumiBadge(it.provider) }
                 }
+                (ui.batchResults + listOfNotNull(ui.answer)).forEach {
+                    Spacer(Modifier.height(12.dp))
+                    CompactAnswer(it)
+                }
+                if (ui.error.isNotBlank()) Text(ui.error, color = Danger)
             }
         }
 
         UpdateCenter()
 
-        Text("仅在主动截图时上传资料；视觉直传会向所选模型发送整屏截图（可能包含隐私），可在工具台关闭。",
+        Text("相册可一次分享 1–6 张题图给 Lumi，确认后逐张识题。直传整屏可能含隐私，切勿发送敏感画面。",
             color = SoftText, style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
         Spacer(Modifier.height(24.dp))
@@ -539,10 +568,10 @@ private fun HistoryScreen(onHome: () -> Unit) {
                             }
                             Spacer(Modifier.width(11.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(item.question, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text("答案 · ${item.answer}", maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = Ink, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(7.dp))
-                                Text(item.answer, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text("原题 · ${item.question}", maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = Aqua, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(6.dp))
                                 LumiBadge(item.provider)
@@ -602,7 +631,7 @@ private fun ModelsScreen() {
                 accent = selected
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumiIconTile({ Icon(if (m.vision) Icons.Rounded.Visibility else Icons.Rounded.SmartToy, null, tint = Lavender) })
+                    LumiIconTile({ Icon(if (m.acceptsImages) Icons.Rounded.Visibility else Icons.Rounded.SmartToy, null, tint = Lavender) })
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -647,6 +676,7 @@ private fun ModelsScreen() {
         onClose = { editing = null; creating = false },
         onSave = { model, key ->
             models = if (editing == null) models + model else models.map { if (it.id == model.id) model else it }
+            StudyEngine.revokeFrame()
             settings.saveModels(models)
             if (key != null) settings.setKey(model.id, key)
             if (!models.any { it.id == settings.selected }) StudyEngine.select(model.id)
