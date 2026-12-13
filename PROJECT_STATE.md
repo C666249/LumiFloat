@@ -2,8 +2,8 @@
 
 - 基于 GitHub main `c34ae994158630ea76614b694a467867f5c6d5a6`；完整保留既有手势、Stable 包名、历史与 Android Keystore 存储。直传升级为按模型与 HTTPS 地址显式授权，单张失败的手动重试有时限；增加批量分享和取消清理。
 - 识题仍按答案、题目、解析排序。去掉重复题干与延迟跳转。光点、快速吸边与切页减少闪动，不以此宣称真机流畅度。
-- [协议与验证](docs/VISION_VALIDATION.md)、[变更](RELEASE_NOTES_0.5.10.md)、[发布条件](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md)。Debug 构建与离线结果不能替代真实 Agnes 和原签名手机升级。
-- 0.5.10 发布门须同版本 Android 仪测和显式授权单张合成题实测成功，且签名证书与原装一致。任何未验证环节不得声称已发布。
+- [协议与验证](docs/VISION_VALIDATION.md)、[变更](RELEASE_NOTES_0.5.10.md)、[发布条件](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md)。Debug 构建与离线结果不能替代真实 Agnes 和新签名首装与后续覆盖。
+- 0.5.10 建立新签名线，不能覆盖旧签名应用。签发前核对同源 Android 仪测、真实 Agnes 单张合成题和固定证书。[签发规范](SIGNING.md)。任何未验证环节不得声称已发布。
 
 ## v0.5.9 · source iteration (versionCode 21)
 - Based on 0.5.8 online commit 63c98a470d3f5ed34c08e2b73d25f38871a6fd6f; preserve capture gestures, overlay, storage, app identity and original-key release pipeline.

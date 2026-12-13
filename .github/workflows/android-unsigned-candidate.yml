@@ -1,0 +1,101 @@
+name: LumiFloat · Unsigned release candidate (never install)
+on:
+  workflow_run:
+    workflows: ['LumiFloat · Android 16 vision QA']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lumi-unsigned-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'C666249/LumiFloat' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Require exact current main and Android 16 QA
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE_SHA"
+          qa="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-vision-qa.yml/runs?head_sha=$SOURCE_SHA&branch=main&status=success&per_page=5" --jq '[.workflow_runs[] | select(.head_repository.full_name=="C666249/LumiFloat" and .head_branch=="main" and .conclusion=="success")] | .[0].id // empty')"
+          [[ "$qa" =~ ^[0-9]+$ ]] || { echo 'Missing successful Android QA on this exact main SHA'; exit 1; }
+          echo "qa=$qa" >> "$GITHUB_OUTPUT"
+          python3 -B tools/test_stable_channel.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Produce only the release variant, without any signing credentials
+        env:
+          LUMI_BUILD_PURPOSE: unsigned-candidate
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -PLUMI_UNSIGNED_CANDIDATE=true :app:testDebugUnitTest :app:assembleRelease
+      - name: Measure byte identity and bind QA, source, version and certificate
+        env:
+          QA_RUN: ${{ steps.gate.outputs.qa }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p candidate
+          shopt -s nullglob
+          files=(app/build/outputs/apk/release/*-UNSIGNED-CANDIDATE.apk)
+          test "${#files[@]}" -eq 1
+          apk="${files[0]}"
+          test -s "$apk"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo 'Unexpected signed input'; exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          ! grep -q '^application-debuggable' "$RUNNER_TEMP/badging" || exit 1
+          head -n 1 "$RUNNER_TEMP/badging"
+          name="$(basename "$apk")"
+          cp "$apk" "candidate/$name"
+          python3 -B tools/stable_channel.py candidate "$GITHUB_REPOSITORY" "$SOURCE_SHA" \
+            --unsigned "$RUNNER_TEMP/badging" "$QA_RUN" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          (cd candidate && sha256sum "$name" candidate.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          cat candidate/candidate.json
+      - name: Confirm source is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        id: artifact
+        with:
+          name: LumiFloat-UNSIGNED-CANDIDATE-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record GitHub archive digest in the run summary
+        env:
+          DIGEST: ${{ steps.artifact.outputs.artifact-digest }}
+        run: |
+          test -n "$DIGEST"
+          echo "Unsigned only, NOT for installation. Commit $SOURCE_SHA. GitHub artifact SHA-256: $DIGEST" >> "$GITHUB_STEP_SUMMARY"

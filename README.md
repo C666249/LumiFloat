@@ -4,6 +4,8 @@ Android 悬浮学习助手。主页或悬浮工具台明确开启「视觉直传
 
 [变更与使用方法](RELEASE_NOTES_0.5.10.md) · [协议与验证边界](docs/VISION_VALIDATION.md) · [隐私](PRIVACY.md) · [签名与云构建](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md) · [应用内更新](docs/GITHUB_RELEASE_UPDATE.md)
 
+**0.5.10（22）是新固定签名线的首版，不能直接覆盖旧签名或 Debug 安装。** 同包名旧版若有需要保留的内容，请先备份；卸载会清除本地历史和密钥。自这次首次安装起，后续同签名、更高版本的 Stable 才可在应用内覆盖更新。 [证书与安装说明](SIGNING.md)
+
 源码版本不是正式签发证明。不要使用 CI Debug APK 覆盖或卸载原应用。以 [签名发布记录](https://github.com/C666249/LumiFloat/releases) 为准。
 
 ## 历史版本
@@ -57,7 +59,7 @@ v0.5.0 不再把 Lumi 当成“功能设置页 + 悬浮弹窗”，而是作为�
 
 ## 构建与验证
 
-以 [GitHub Actions](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md) 为正式通道。当前开发和测试状态见 [PROJECT_STATE](PROJECT_STATE.md)，原机覆盖、真实联网和交互验收见 [SELF_TEST](SELF_TEST.md)。本地可复现：JDK 17、Android SDK 35、Gradle 8.11.1。
+以 [GitHub Actions](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md) 为正式通道。当前开发和测试状态见 [PROJECT_STATE](PROJECT_STATE.md)，首次安装、后续同签名升级、真实联网和交互验收见 [SELF_TEST](SELF_TEST.md)。本地可复现：JDK 17、Android SDK 35、Gradle 8.11.1。
 
 ```sh
 gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest

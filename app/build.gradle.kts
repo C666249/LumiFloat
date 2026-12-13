@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-// Stable updates MUST use the already-installed app's exact original key.
+// 0.5.10 starts a new, dedicated Stable line. Never substitute the Debug key.
 // Values come from user-local ~/.gradle/gradle.properties or environment, never Git.
 val lumiStoreFile = providers.gradleProperty("LUMI_STORE_FILE")
     .orElse(providers.environmentVariable("LUMI_STORE_FILE")).orNull
@@ -13,8 +13,21 @@ val lumiAlias = providers.gradleProperty("LUMI_KEY_ALIAS")
     .orElse(providers.environmentVariable("LUMI_KEY_ALIAS")).orNull
 val lumiKeyPassword = providers.gradleProperty("LUMI_KEY_PASSWORD")
     .orElse(providers.environmentVariable("LUMI_KEY_PASSWORD")).orNull
-val lumiHasOriginalKey = listOf(lumiStoreFile, lumiStorePassword, lumiAlias, lumiKeyPassword)
+val lumiHasStableKey = listOf(lumiStoreFile, lumiStorePassword, lumiAlias, lumiKeyPassword)
     .all { !it.isNullOrBlank() }
+
+// A deliberately named, non-distributable CI artifact. The signed workflow
+// never sets this switch. The APK has a different filename, not a different app ID.
+val lumiUnsignedCandidate = providers.gradleProperty("LUMI_UNSIGNED_CANDIDATE").orNull == "true"
+if (lumiUnsignedCandidate) {
+    check(System.getenv("GITHUB_ACTIONS") == "true" &&
+        System.getenv("GITHUB_REPOSITORY") == "C666249/LumiFloat" &&
+        System.getenv("GITHUB_REF") == "refs/heads/main" &&
+        System.getenv("LUMI_BUILD_PURPOSE") == "unsigned-candidate" &&
+        listOf(lumiStoreFile, lumiStorePassword, lumiAlias, lumiKeyPassword).all { it.isNullOrBlank() }) {
+        "Unsigned candidate requires the dedicated, credential-free main CI pipeline."
+    }
+}
 
 android {
     namespace = "com.lumi.floatstudy"
@@ -28,8 +41,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
-        create("lumiOriginalRelease") {
-            if (lumiHasOriginalKey) {
+        create("lumiStableRelease") {
+            if (lumiHasStableKey) {
                 storeFile = file(lumiStoreFile!!)
                 storePassword = lumiStorePassword
                 keyAlias = lumiAlias
@@ -40,13 +53,17 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (lumiHasOriginalKey) signingConfig = signingConfigs.getByName("lumiOriginalRelease")
+            if (lumiHasStableKey) signingConfig = signingConfigs.getByName("lumiStableRelease")
         }
     }
     applicationVariants.all {
         val variant = this
         variant.outputs.all {
-            val fileSuffix = if (variant.buildType.name == "debug") "Debug" else "Release"
+            val fileSuffix = when {
+                variant.buildType.name == "debug" -> "Debug"
+                lumiUnsignedCandidate -> "UNSIGNED-CANDIDATE"
+                else -> "Release"
+            }
             val productName = if (variant.applicationId.endsWith(".beta")) "LumiFloat-Beta" else "LumiFloat-Stable"
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
                 "${productName}-V${variant.versionName}-${fileSuffix}.apk"
@@ -84,9 +101,13 @@ dependencies {
 // An unsigned release is not a deliverable. Fail instead of silently producing one.
 tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
     doFirst {
-        check(lumiHasOriginalKey) {
+        if (lumiUnsignedCandidate) {
+            check(name == "assembleRelease") { "Unsigned App Bundles are not supported" }
+            return@doFirst
+        }
+        check(lumiHasStableKey) {
             "Release signing is not configured. See docs/SIGNING_AND_RELEASE.md. " +
-            "NEVER replace your installed app's original signing key."
+            "Use only the fixed LumiFloat Stable key established at 0.5.10."
         }
         check(file(lumiStoreFile!!).isFile) { "LUMI_STORE_FILE does not exist" }
     }
