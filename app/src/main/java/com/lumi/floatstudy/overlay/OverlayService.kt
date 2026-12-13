@@ -107,7 +107,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     private var projectionPending = false
     private val bubbleSize get() = dp(54)
     private fun dp(i: Int) = (i * resources.displayMetrics.density).roundToInt()
-    private fun attachOwners(v: ComposeView) {
+    private fun attachOwners(v: View) {
         v.setViewTreeLifecycleOwner(this)
         v.setViewTreeSavedStateRegistryOwner(this)
         v.setViewTreeViewModelStoreOwner(this)
@@ -176,6 +176,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         val view = object : android.widget.FrameLayout(this) {
             override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
         }
+        attachOwners(view) // WindowRecomposer resolves lifecycle owners from the window root.
         view.addView(ComposeView(this).apply {
             attachOwners(this)
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
