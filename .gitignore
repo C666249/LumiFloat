@@ -1,0 +1,22 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+**/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.log
+.DS_Store
+
+# Signing material and local credentials never belong in Git history.
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+key.properties
+keystore.properties
+signing.properties

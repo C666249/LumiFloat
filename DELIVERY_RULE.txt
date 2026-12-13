@@ -1,0 +1,10 @@
+LumiFloat v0.5.3 Delivery Contract · 2026-10-08
+Stable applicationId: com.lumi.floatstudy / versionName 0.5.3 / versionCode 15
+Beta applicationId: com.lumi.floatstudy.beta / versionName 0.5.3-beta.1 / versionCode 9
+Android namespace for both: com.lumi.floatstudy
+Stable preferences, encrypted API keys, cache/history schema and package ID unchanged.
+Sign Stable locally with EXACT same keystore/certificate as installed Stable to preserve in-place update/data.
+Beta has separate app ID, label, launcher icon and data container.
+APK output names include channel, version and build type.
+Do not include local.properties, build caches, APK/AAB, keystores or real secrets in source ZIP.
+No GitHub/cloud build in this delivery. Android Studio real compilation/phone acceptance pending.

@@ -1,0 +1,17 @@
+LumiFloat v0.5.0 Stable verification · 2026-10-05
+
+PASS python tools/verify_project.py
+  manifest permissions, service privacy, Android XML, core component presence, no demo API key
+PASS python tools/verify_v050.py
+  Stable identity/version/data keys; Prism primitives; FMV semantics; direct drag; preview handoff; touch-area assertions
+PASS SheetPhysicsSmoke.kt
+  11 checks: arbitrary intermediate stops, fling both directions, speed gate, edges
+PASS SheetViewportSmoke.kt
+  15 viewport sizes: shared bottom anchor, continuous preview blend
+PASS SheetHandoffSmoke.kt (+ SheetViewportGeometry.kt)
+  8 handoff policy cases; 4 density shared bottom-alignment cases
+PASS credential/cache hygiene scan
+  no build/.gradle/.idea, APK/AAB, keystore or obvious embedded API-key pattern in source tree
+
+NOT RUN: Android Gradle assemble/testDebugUnitTest. This execution environment has JDK/Kotlin but no Android SDK and the baseline intentionally does not bundle gradle-wrapper.jar.
+NOT RUN: real Android/OEM compositor, TalkBack, Accessibility screenshot, MediaProjection, IME and frame pacing device tests.

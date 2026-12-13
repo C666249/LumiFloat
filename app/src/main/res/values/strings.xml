@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><string name="accessibility_service_description">仅在你主动点击 Lumi 悬浮球时截取当前屏幕，在本机框选裁剪后识别题目；不读取无障碍界面文本，不自动连续截图。选择 AI 解题时会向配置的模型发送识别文字，开启原图模式时也会发送裁剪后的图片。可随时在系统设置中关闭。</string></resources>
