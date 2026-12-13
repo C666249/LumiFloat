@@ -3,6 +3,8 @@ package com.lumi.floatstudy
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.content.Intent
+import android.content.ComponentName
+import android.os.ParcelFileDescriptor
 import android.graphics.*
 import android.os.Build
 import android.os.SystemClock
@@ -43,10 +45,17 @@ class VisionOrbTest {
         val until = SystemClock.elapsedRealtime() + 15000
         while (!pred()) {
             check(SystemClock.elapsedRealtime() < until) {
+                val dump = qaShell("dumpsys accessibility")
+                File(ctx.filesDir, "qa-accessibility.txt").writeText(dump)
+                android.util.Log.w("LumiVisionQA", "Windows: ${nodes().map { it.first }.take(16)}")
                 "Timeout: $label; stage=${StudyEngine.ui.value.stage} ${StudyEngine.ui.value.error}"
             }
             SystemClock.sleep(90)
         }
+    }
+    private fun qaShell(command: String): String {
+        return ParcelFileDescriptor.AutoCloseInputStream(auto.executeShellCommand(command))
+            .bufferedReader().use { it.readText() }.trim()
     }
     private fun nodes(): List<Pair<String,Rect>> {
         val labels = mutableListOf<Pair<String,Rect>>()
@@ -91,6 +100,23 @@ class VisionOrbTest {
         auto.serviceInfo = auto.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+        // am instrument force-stops the target package. Enabling the service *before*
+        // that stop can leave Android 16 marking the old process as crashed/unbound.
+        // Only the clean, explicitly opted-in CI image may change these settings.
+        val component = ComponentName(ctx, LumiScreenshotAccessibilityService::class.java).flattenToString()
+        val previous = qaShell("settings get secure enabled_accessibility_services")
+        check(previous in listOf("null", "", component,
+            ComponentName(ctx, LumiScreenshotAccessibilityService::class.java).flattenToShortString())) {
+            "Not a fresh QA AVD"
+        }
+        qaShell("settings delete secure enabled_accessibility_services")
+        qaShell("settings put secure accessibility_enabled 0")
+        SystemClock.sleep(600)
+        qaShell("settings put secure enabled_accessibility_services $component")
+        qaShell("settings put secure accessibility_enabled 1")
+        val configured = qaShell("settings get secure enabled_accessibility_services")
+        android.util.Log.i("LumiVisionQA", "Configured service: $configured")
+        check(configured == component)
         waitFor("accessibility service") { LumiScreenshotAccessibilityService.isReady() }
         check(CapturePreferences.allowed(ctx) == null)
         val calls = AtomicInteger()

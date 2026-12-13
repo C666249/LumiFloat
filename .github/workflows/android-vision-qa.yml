@@ -82,13 +82,16 @@ jobs:
           # Only on this disposable CI AVD, never on a user's device.
           adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
           adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
-          adb shell settings put secure enabled_accessibility_services "$pkg/$pkg.capture.LumiScreenshotAccessibilityService"
-          adb shell settings put secure accessibility_enabled 1
-          sleep 3
+          # Never bind the service before am instrument force-stops its process.
+          adb shell dumpsys accessibility > results/accessibility-before.txt
+          adb shell cmd package query-services -a android.accessibilityservice.AccessibilityService -p "$pkg" > results/services.txt || true
           set +e
           timeout 200 adb shell am instrument -w -e isolated_emulator 1 "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee results/runner.log
           status=${PIPESTATUS[0]}
-          adb logcat -d -s LumiVisionQA:I AndroidRuntime:E TestRunner:I > results/qa.log
+          adb shell dumpsys accessibility > results/accessibility-after.txt
+          adb exec-out run-as "$pkg" cat files/qa-accessibility.txt > results/accessibility-during.txt 2>/dev/null || true
+          grep -iE 'bind|Lumi|crash|UiAutomation' results/accessibility-during.txt | head -30
+          adb logcat -d -s LumiVisionQA:I AndroidRuntime:E TestRunner:I AccessibilityManagerService:I > results/qa.log
           cat results/qa.log
           adb exec-out screencap -p > results/final.png
           for img in input0 result0 input1 result1; do
