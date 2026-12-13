@@ -3,6 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Stable updates MUST use the already-installed app's exact original key.
+// Values come from user-local ~/.gradle/gradle.properties or environment, never Git.
+val lumiStoreFile = providers.gradleProperty("LUMI_STORE_FILE")
+    .orElse(providers.environmentVariable("LUMI_STORE_FILE")).orNull
+val lumiStorePassword = providers.gradleProperty("LUMI_STORE_PASSWORD")
+    .orElse(providers.environmentVariable("LUMI_STORE_PASSWORD")).orNull
+val lumiAlias = providers.gradleProperty("LUMI_KEY_ALIAS")
+    .orElse(providers.environmentVariable("LUMI_KEY_ALIAS")).orNull
+val lumiKeyPassword = providers.gradleProperty("LUMI_KEY_PASSWORD")
+    .orElse(providers.environmentVariable("LUMI_KEY_PASSWORD")).orNull
+val lumiHasOriginalKey = listOf(lumiStoreFile, lumiStorePassword, lumiAlias, lumiKeyPassword)
+    .all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.lumi.floatstudy"
     compileSdk = 35
@@ -10,10 +23,25 @@ android {
         applicationId = "com.lumi.floatstudy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.5.7"
+        versionCode = 20
+        versionName = "0.5.8"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    signingConfigs {
+        create("lumiOriginalRelease") {
+            if (lumiHasOriginalKey) {
+                storeFile = file(lumiStoreFile!!)
+                storePassword = lumiStorePassword
+                keyAlias = lumiAlias
+                keyPassword = lumiKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (lumiHasOriginalKey) signingConfig = signingConfigs.getByName("lumiOriginalRelease")
+        }
+    }
     applicationVariants.all {
         val variant = this
         variant.outputs.all {
@@ -47,4 +75,15 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+}
+
+// An unsigned release is not a deliverable. Fail instead of silently producing one.
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    doFirst {
+        check(lumiHasOriginalKey) {
+            "Release signing is not configured. See docs/SIGNING_AND_RELEASE.md. " +
+            "NEVER replace your installed app's original signing key."
+        }
+        check(file(lumiStoreFile!!).isFile) { "LUMI_STORE_FILE does not exist" }
+    }
 }

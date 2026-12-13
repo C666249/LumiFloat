@@ -49,7 +49,7 @@ class SecureSettings(private val context: Context) {
 
     fun models(): List<AiModel> {
         val initial = listOf(
-            AiModel("agnes", "Agnes Flash", "https://apihub.agnes-ai.com/v1", "agnes-3.0-flash", false),
+            AiModel("agnes", "Agnes Flash", "https://apihub.agnes-ai.com/v1", "agnes-3.0-flash", true),
             AiModel("deepseek", "DeepSeek Flash", "https://api.deepseek.com", "deepseek-flash", true)
         )
         val raw = prefs.getString("models", "") ?: ""
@@ -61,7 +61,18 @@ class SecureSettings(private val context: Context) {
                 AiModel(o.getString("id"), o.getString("title"), o.getString("baseUrl"),
                     o.getString("modelId"), o.optBoolean("vision"), o.optInt("maxTokens", 1100))
             }
-            if (loaded.isEmpty()) initial else loaded
+            // One-time, narrowly scoped migration for the exact built-in Agnes 3 Flash preset.
+            // Do not turn on vision for a user's custom model or overwrite later choices.
+            if (!prefs.getBoolean("agnes_vision_preset_migrated_v058", false)) {
+                val upgraded = loaded.map { item ->
+                    if (item.id == "agnes" && item.modelId == "agnes-3.0-flash" &&
+                        item.baseUrl.trimEnd('/') == "https://apihub.agnes-ai.com/v1" && !item.vision)
+                        item.copy(vision = true) else item
+                }
+                saveModels(upgraded)
+                prefs.edit().putBoolean("agnes_vision_preset_migrated_v058", true).apply()
+                upgraded.ifEmpty { initial }
+            } else loaded.ifEmpty { initial }
         } catch (_: Exception) { initial }
     }
 

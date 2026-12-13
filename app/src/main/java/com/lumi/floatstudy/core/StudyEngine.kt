@@ -169,6 +169,44 @@ object StudyEngine {
             }
         }
     }
+    /** One full-screen screenshot is sent once to the selected vision model.
+     * Never runs ML Kit OCR on this path; existing crop/OCR methods remain unchanged. */
+    fun solveImage(path: String) {
+        chatGeneration++
+        chatJob?.cancel()
+        runJob?.cancel()
+        val seq = ++generation
+        val model = settings.models().firstOrNull { it.id == settings.selected }
+        if (model == null || !model.vision) {
+            _ui.value = WorkUi(stage = WorkStage.FAILED, selectedModel = settings.selected,
+                error = "当前模型不支持直接看图，请在工具台关闭直传或选择 Agnes 3 Flash")
+            return
+        }
+        _ui.value = WorkUi(stage = WorkStage.THINKING,
+            question = "正在从截图中定位题目…", screenshotPath = path,
+            selectedModel = model.id, solveStartedElapsedMs = SystemClock.elapsedRealtime())
+        runJob = scope.launch {
+            try {
+                val result = client.solveImage(model, settings.getKey(model.id), path)
+                if (seq == generation) {
+                    history.insert(result)
+                    _ui.value = _ui.value.copy(stage = WorkStage.DONE, question = result.question,
+                        answer = result,
+                        solveElapsedMs = _ui.value.solveStartedElapsedMs?.let {
+                            (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                        }, solveStartedElapsedMs = null)
+                }
+            } catch (_: CancellationException) { }
+            catch (e: Exception) {
+                if (seq == generation) _ui.value = _ui.value.copy(stage = WorkStage.FAILED,
+                    error = e.message ?: "视觉搜题失败，请检查模型图片能力或切换 OCR",
+                    solveElapsedMs = _ui.value.solveStartedElapsedMs?.let {
+                        (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                    }, solveStartedElapsedMs = null)
+            }
+        }
+    }
+
     fun recognizeAndSolve(path: String, autoScreen: Boolean = false) {
         chatGeneration++
         chatJob?.cancel()

@@ -1,3 +1,15 @@
+# LumiFloat v0.5.8 · 视觉直传搜题与长期升级基础
+
+**本版本使用 v0.5.7 Stable 源码继续开发**。默认选用支持图片的 Agnes 3.0 Flash 后，单击悬浮球 → 系统无障碍主动截图 → **直接发送一次图片请求** → 返回题目、答案、解析；无需本地 OCR 或手动框选。工具台可关闭视觉直传，恢复旧版自动 OCR 或手动框选。
+
+首页内置 GitHub Releases 检查更新和下载/安装入口；首次使用前需要 Dot 创建实际仓库、上传与你当前安装 App **相同签名证书**签署的 Release APK。
+
+详细信息：[v0.5.8 变更](RELEASE_NOTES_0.5.8.md) · [本机固定签名](docs/SIGNING_AND_RELEASE.md) · [GitHub 应用内升级](docs/GITHUB_RELEASE_UPDATE.md) · [构建](BUILD.md)
+
+注意：本源码包**不包含任何用户签名私钥/密码，不提供经过设备验证的 APK**。不得用新密钥覆盖原有 Stable 数据。
+
+---
+
 ## v0.5.7 本次更新
 - 工具台新增「自动识别题目 · 免框选」开关，默认关闭；开启后单击直接整屏 OCR 识题，关闭继续手动框选。
 - 无障碍启用状态与连接状态分离显示；服务暂时未连接不再误触发重复录屏授权。详见 `RELEASE_NOTES_0.5.7.md`。
@@ -48,9 +60,3 @@ v0.5.0 不再把 Lumi 当成“功能设置页 + 悬浮弹窗”，而是作为�
 当前交付只声明完成源码级回归与独立 Kotlin 手势/几何测试；本执行环境缺少 Android SDK 与 Gradle wrapper JAR，未宣称 `assembleDebug` 成功。请按 `SELF_TEST.md` 做真机验收。
 
 更多信息：`RELEASE_NOTES_0.5.0.md`、`PROJECT_STATE.md`、`DESIGN_AUDIT_0.5.0.md`、`BUILD.md`、`SELF_TEST.md`。
-
-## GitHub 迁移
-
-- [LumiFloat Pages](https://c666249.github.io/LumiFloat/)
-- [0.5.7 Stable 版本说明](RELEASE_NOTES_0.5.7.md)
-- [原签名核验与发布规范](SIGNING.md)。源码入库不代表已签发可覆盖安装的 APK。

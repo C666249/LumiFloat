@@ -417,15 +417,28 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         }, 230)
     }
 
-    /** The full-screen mode bypasses crop selection only; OCR, answer requests,
-     * cache, model preferences and chat context still use the original StudyEngine. */
+    /** Capture once. Vision-capable models default to the direct one-request image path.
+     * Otherwise preserve the original v0.5.7 auto-OCR / manual-crop paths. */
     private fun handleCapturedScreen(path: String) {
         ensureBubble()
         bubble?.visibility = View.VISIBLE
-        if (CapturePreferences.isAutomatic(this)) {
-            StudyEngine.recognizeAndSolve(path, autoScreen = true)
-            showPanel(PanelMode.RESULT)
-        } else showCrop(path)
+        val selected = StudyEngine.settings.models().firstOrNull {
+            it.id == StudyEngine.settings.selected
+        }
+        when (com.lumi.floatstudy.capture.ScreenshotDecision.choose(
+            modelSupportsImages = selected?.vision == true,
+            directVision = CapturePreferences.isDirectVision(this),
+            automaticOcr = CapturePreferences.isAutomatic(this))) {
+            com.lumi.floatstudy.capture.ScreenshotAction.DIRECT_IMAGE -> {
+                StudyEngine.solveImage(path)
+                showPanel(PanelMode.RESULT)
+            }
+            com.lumi.floatstudy.capture.ScreenshotAction.AUTO_OCR -> {
+                StudyEngine.recognizeAndSolve(path, autoScreen = true)
+                showPanel(PanelMode.RESULT)
+            }
+            com.lumi.floatstudy.capture.ScreenshotAction.MANUAL_CROP -> showCrop(path)
+        }
     }
 
     private fun captureUnavailable(request: Int, message: String) {

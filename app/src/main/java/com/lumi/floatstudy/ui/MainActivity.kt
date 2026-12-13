@@ -39,6 +39,9 @@ import com.lumi.floatstudy.capture.LumiScreenshotAccessibilityService
 import com.lumi.floatstudy.capture.CropActivity
 import com.lumi.floatstudy.core.*
 import com.lumi.floatstudy.overlay.OverlayService
+import com.lumi.floatstudy.updates.AppUpdater
+import com.lumi.floatstudy.updates.UpdateRepository
+import com.lumi.floatstudy.updates.Phase
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -74,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("开启 Lumi 主动截图服务")
-            .setMessage("Lumi 请求无障碍服务的截屏能力，仅在你主动点击悬浮球或截图按钮时执行截图。不会读取界面无障碍文字，不监控其他应用，也不会连续截屏。截图先保存在本机，只有你框选并确认的题目文字会发送给选定 AI；开启原图模式时还会发送裁剪后的图片。你可以随时在系统设置关闭此服务。是否前往系统设置授权？")
+            .setMessage("Lumi 请求无障碍服务的截屏能力，仅在你主动点击悬浮球或截图按钮时执行截图。不会读取界面无障碍文字，不监控其他应用，也不会连续截屏。截图先保存在本机；开启视觉直传时，你主动截图的整屏图片将发送给所选视觉模型，可能包含其他页面信息。关闭后可使用 OCR 或手动框选模式。你可以随时在系统设置关闭此服务。是否前往系统设置授权？")
             .setNegativeButton("暂不开启", null)
             .setPositiveButton("同意并前往设置") { _, _ ->
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -213,7 +216,7 @@ private fun HomeScreen(
                     Text("留在题目现场，\n让答案来到你面前。",
                         color = Ink, style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("截图、OCR、AI 解题与解析，都在当前应用上方完成。",
+                    Text("截图直传 AI 看题，或使用 OCR / 手动框选；答案与解析悬浮显示。",
                         color = SoftText, style = MaterialTheme.typography.bodyMedium)
                 }
                 Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
@@ -303,10 +306,84 @@ private fun HomeScreen(
             }
         }
 
-        Text("截图只在你主动触发时执行；题目文字以及你主动启用的裁剪原图可能发送给所选 AI 服务。",
+        UpdateCenter()
+
+        Text("仅在主动截图时上传资料；视觉直传会向所选模型发送整屏截图（可能包含隐私），可在工具台关闭。",
             color = SoftText, style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun UpdateCenter() {
+    val context = LocalContext.current
+    val state by AppUpdater.state.collectAsState()
+    var repo by remember { mutableStateOf(UpdateRepository.get(context)) }
+    var editRepo by remember { mutableStateOf(false) }
+    GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(15.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LumiIconTile({ Icon(Icons.Rounded.SystemUpdate, null, tint = Lavender) })
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("应用内更新", color = Ink, fontWeight = FontWeight.SemiBold)
+                Text("当前 v0.5.8 · GitHub Release", color = SoftText,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick = { editRepo = true }) { Text("来源") }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (state.phase != Phase.IDLE) {
+            Text(state.title, color = Ink, style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium)
+            if (state.detail.isNotBlank()) {
+                Text(state.detail, color = SoftText, style = MaterialTheme.typography.labelSmall)
+            }
+            if (state.phase == Phase.DOWNLOADING) {
+                Spacer(Modifier.height(7.dp))
+                LinearProgressIndicator(progress = { state.progress / 100f },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(8.dp)))
+            }
+            Spacer(Modifier.height(9.dp))
+        }
+        val isBusy = state.phase == Phase.CHECKING || state.phase == Phase.DOWNLOADING
+        OutlinedButton(modifier = Modifier.fillMaxWidth(),
+            enabled = !isBusy,
+            onClick = {
+                when (state.phase) {
+                    Phase.AVAILABLE -> AppUpdater.download(context)
+                    Phase.READY -> AppUpdater.install(context)
+                    else -> AppUpdater.check(context)
+                }
+            }, shape = RoundedCornerShape(16.dp)) {
+            Icon(if (state.phase == Phase.READY) Icons.Rounded.InstallMobile else Icons.Rounded.Update,
+                contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(when (state.phase) {
+                Phase.AVAILABLE -> "下载签名更新"
+                Phase.READY -> "安装更新"
+                Phase.CHECKING -> "正在检查…"
+                Phase.DOWNLOADING -> "正在下载 · ${state.progress}%"
+                else -> "检查更新"
+            })
+        }
+    }
+    if (editRepo) {
+        AlertDialog(onDismissRequest = { editRepo = false },
+            title = { Text("GitHub 更新来源") },
+            text = {
+                Column {
+                    Text("填入你发布签名 APK 的公开仓库，格式：用户/仓库。")
+                    OutlinedTextField(value = repo, onValueChange = { repo = it },
+                        label = { Text("仓库") }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                if (UpdateRepository.set(context, repo)) {
+                    AppUpdater.reset(); editRepo = false
+                } else Toast.makeText(context, "仓库格式应为 用户/仓库", Toast.LENGTH_SHORT).show()
+            }) { Text("保存") } },
+            dismissButton = { TextButton(onClick = { editRepo = false }) { Text("取消") } })
     }
 }
 
@@ -544,7 +621,7 @@ private fun ModelsScreen() {
         GlassCard(Modifier.fillMaxWidth()) {
             SectionEyebrow("BEHAVIOR")
             Spacer(Modifier.height(10.dp))
-            SettingToggle("发送裁剪原图", "需要所选模型支持图片输入；可能增加费用。", vision) {
+            SettingToggle("旧版框选附带原图", "手动框选后可同时发送裁剪图；视觉直传开关在悬浮工具台。", vision) {
                 vision = it; settings.preferVision = it
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline)

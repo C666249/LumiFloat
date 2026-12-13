@@ -1,3 +1,12 @@
+# v0.5.8 构建补充（最重要）
+
+- **保留签名**：用与你现有安装包一致的原始 keystore。Release 配置见 `docs/SIGNING_AND_RELEASE.md`。没有原签名密钥时，不能承诺可覆盖安装。
+- **App 内更新**：需实际创建公开仓库、发布 Release tag 和原签名 APK；详见 `docs/GITHUB_RELEASE_UPDATE.md`。
+- **本地构建**：Android Studio / JDK17 / SDK35，使用本机 Gradle 8.11.1 同步。未在当前环境完成 Android APK 编译。
+- **视觉路径**：默认 Agnes 3.0 Flash（可识图）+ 工具台「视觉直传」开启。测试若网关拒绝图片，关闭它改用旧 OCR／框选。
+
+---
+
 # Lumi v0.5.0 · Android Studio 本机构建
 
 1. 解压源码 ZIP，Android Studio 打开**含 `settings.gradle.kts` 的 `LumiFloat` 目录**。

@@ -406,6 +406,7 @@ private fun ToolMenu(
 ) {
     val context = LocalContext.current
     var autoScreenshot by remember { mutableStateOf(CapturePreferences.isAutomatic(context)) }
+    var directVision by remember { mutableStateOf(CapturePreferences.isDirectVision(context)) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)
@@ -438,8 +439,22 @@ private fun ToolMenu(
         GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 15.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    Text("视觉直传 · 截图即答", color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("支持图片的模型：整屏截图直接发给 AI，不经 OCR 或框选。截图可能包含隐私信息。",
+                        color = SoftText, style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = directVision, onCheckedChange = { enabled ->
+                    directVision = enabled
+                    CapturePreferences.setDirectVision(context, enabled)
+                })
+            }
+        }
+        GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 15.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                     Text("自动识别题目 · 免框选", color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("开启后单击悬浮球直接识别整屏并搜题；不准确可关闭后框选。",
+                    Text("视觉直传关闭或模型不支持图片时，开启它可走旧版整屏 OCR；关闭则手动框选。",
                         color = SoftText, style = MaterialTheme.typography.labelSmall)
                 }
                 Spacer(Modifier.width(8.dp))

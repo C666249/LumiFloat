@@ -10,13 +10,12 @@ local.properties
 *.log
 .DS_Store
 
-# Signing material and local credentials never belong in Git history.
+# Never commit signing keys or credentials, even if renamed.
+.lumi-signing/
+release-signing.properties
 *.p12
 *.pfx
 *.pem
 *.key
 .env
 .env.*
-key.properties
-keystore.properties
-signing.properties
