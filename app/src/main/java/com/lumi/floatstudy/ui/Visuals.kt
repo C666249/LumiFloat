@@ -255,10 +255,10 @@ fun FloatingOrb(pressed: Boolean = false, rippleSerial: Int = 0) {
     var wasBusy by remember { mutableStateOf(false) }
     val finishFlash = remember { Animatable(0f) }
     LaunchedEffect(current.stage) {
-        if (busy) wasBusy = true else {
+        if (busy) { wasBusy = true; finishFlash.snapTo(0f) } else {
             if (wasBusy && (current.stage == WorkStage.DONE || current.stage == WorkStage.FAILED)) {
                 if (!reduce) {
-                    finishFlash.snapTo(1f); finishFlash.animateTo(0f, tween(570, easing = FastOutSlowInEasing))
+                    finishFlash.animateTo(.68f, tween(125)); finishFlash.animateTo(0f, tween(410, easing = FastOutSlowInEasing))
                 } else finishFlash.snapTo(0f)
             }
             wasBusy = false

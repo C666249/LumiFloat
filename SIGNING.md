@@ -1,3 +1,7 @@
+# 0.5.10 · 当前签名流程
+
+[实际发布入口](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md) · [更新清单与系统安装器](docs/GITHUB_RELEASE_UPDATE.md)。下文为 0.5.7 首次导入的历史基线。
+
 # Stable / Beta 签名与发布
 
 本仓库导入的是 **LumiFloat 0.5.7 Stable 源码**，不是新的签名 APK。

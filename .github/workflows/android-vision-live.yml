@@ -1,0 +1,49 @@
+name: LumiFloat · one synthetic Agnes request (owner opt-in)
+on:
+  workflow_dispatch:
+    inputs:
+      approve_one_synthetic_request:
+        description: 'Allow ONE synthetic JPEG to be sent to your Agnes API account (may consume quota)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  agnes:
+    if: github.ref == 'refs/heads/main' && github.repository == 'C666249/LumiFloat'
+    environment: lumi-vision-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Require explicit live opt-in
+        run: test "${{ inputs.approve_one_synthetic_request }}" = true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Build the host-side gate without credentials
+        run: |
+          java -Djava.awt.headless=true tools/SyntheticExercise.java
+          gradle --no-daemon :app:testDebugUnitTest --tests com.lumi.floatstudy.core.VisionContractTest
+      - name: One JPEG, no retries or redirects, no user data, no artifacts
+        env:
+          AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+          LUMI_LIVE_VISION: '1'
+        run: |
+          set -euo pipefail
+          test -n "$AGNES_API_KEY" || { echo 'AGNES_API_KEY not configured in lumi-vision-test.'; exit 1; }
+          gradle --no-daemon --offline :app:testDebugUnitTest --tests 'com.lumi.floatstudy.core.AgnesLiveTest'
+          python3 - <<'PY'
+          from xml.etree import ElementTree
+          suite = ElementTree.parse('app/build/test-results/testDebugUnitTest/TEST-com.lumi.floatstudy.core.AgnesLiveTest.xml').getroot()
+          assert suite.get('tests') == '1' and all(suite.get(k)=='0' for k in ['errors','failures','skipped'])
+          print("Single live fixture: accepted answer, recognized question, nonempty explanation.")
+          PY

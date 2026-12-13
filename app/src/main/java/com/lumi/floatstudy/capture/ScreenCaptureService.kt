@@ -74,7 +74,7 @@ class ScreenCaptureService : Service() {
                         val padded = Bitmap.createBitmap(rowWidth,image.height,Bitmap.Config.ARGB_8888)
                         plane.buffer.rewind(); padded.copyPixelsFromBuffer(plane.buffer)
                         val bitmap = Bitmap.createBitmap(padded, 0,0,image.width,image.height)
-                        padded.recycle()
+                        if (padded !== bitmap) padded.recycle()
                         try { CaptureStorage.save(this,bitmap) } finally { bitmap.recycle() }
                     }
                 } catch (e: Exception) {

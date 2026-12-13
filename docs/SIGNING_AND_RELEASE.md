@@ -37,18 +37,13 @@ LUMI_KEY_PASSWORD=YOUR_OWN_SECRET
 
 ## 版本和包名
 
-- Stable 始终 `com.lumi.floatstudy`。当前源码 v0.5.9 对应 `versionCode=21`；下一版必须大于 21。
+- Stable 始终 `com.lumi.floatstudy`。当前源码 v0.5.10 对应 `versionCode=22`；下一版必须大于 22。
 - Beta 始终 `com.lumi.floatstudy.beta`；与 Stable 独立安装与独立历史。Beta v0.5.8 对应 `versionCode=14`。
 - 先 `testDebugUnitTest`，再从本机签名构建、比对 SHA-256、真机覆盖升级。切勿为了排查签名卸载旧版：原有 AES-GCM 保护的 API Key 可能随 Android Keystore 清除。
 
 ## GitHub Release 发布规范
 
-1. Dot 建好仓库后，主分支存**源码**。不要上传密钥、用户 API Key、缓存截图或未脱敏的真实题目。
-2. 每次 Git tag：`v0.5.8`、`v0.5.9`……。发布同名非 prerelease GitHub Release。
-3. 只把由上述**固定私钥签署**的 `LumiFloat-Stable-V0.5.8-Release.apk` 上传为 Release 资产。Beta 也可以同一 Release 添加匹配 Beta 包名和签名的 `LumiFloat-Beta-V0.5.8-Release.apk`。
-4. 完成后打开 Lumi 首页 → **应用内更新** → 检查更新。应用会从 `GitHub Releases/latest` 查找版本和正式 APK，并下载、校验后调用系统安装器。不能静默覆盖安装，也不会绕过 Android 安装确认。
-5. 应用更新器默认仓库 `C666249/LumiFloat`，可以点「来源」改为 Dot 建立的实际仓库名。**公开 Release 不需要将 GitHub PAT 放进 APK；私有仓库默认不能用于此无凭据更新方案。**
-6. 更新器比对包名、`versionCode` 与系统当前 APK 的签名证书；有 SHA-256 asset digest 时额外校验下载哈希。校验失败绝不发起系统安装。
+正式版本只使用固定原签名，`vX.Y.Z` 标签不可覆盖。新版本先回读草稿资产和摘要，发布后再核对 latest、标签提交和公开下载。见 [Actions 流程](GITHUB_ACTIONS_SIGNED_RELEASE.md) 和 [应用内更新清单](GITHUB_RELEASE_UPDATE.md)。Beta 独立渠道，不能把 Beta 文件放到 Stable 更新入口。
 
 ## 后续不可动的约束
 

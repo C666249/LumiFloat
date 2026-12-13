@@ -72,7 +72,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     override val viewModelStore = ViewModelStore()
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
-    private var bubble: ComposeView? = null
+    private var bubble: View? = null
     private var panel: ComposeView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var peek: ComposeView? = null
@@ -84,6 +84,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     private var hidePanelTask: Runnable? = null
     private var cropView: ComposeView? = null
     private var cropBitmap: Bitmap? = null
+    private var dockMotion: ValueAnimator? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var deleteZone: ComposeView? = null
     private var deleteArmed by mutableStateOf(false)
@@ -93,11 +94,20 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     private var orbRippleSerial by mutableIntStateOf(0)
     // One user tap initiates at most one screenshot session, even if service callbacks arrive late.
     private var captureSerial = 0
+    private var permit: com.lumi.floatstudy.capture.VisionPermit? = null
+    private fun snapshotConsent() {
+        permit = com.lumi.floatstudy.capture.VisionPermit(CapturePreferences.allowed(this),
+            android.os.SystemClock.elapsedRealtime())
+    }
+    private fun trace(event: String) {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            android.util.Log.i("LumiCapture", event)
+    }
     private var captureInFlight = false
     private var projectionPending = false
     private val bubbleSize get() = dp(54)
     private fun dp(i: Int) = (i * resources.displayMetrics.density).roundToInt()
-    private fun attachOwners(v: ComposeView) {
+    private fun attachOwners(v: View) {
         v.setViewTreeLifecycleOwner(this)
         v.setViewTreeSavedStateRegistryOwner(this)
         v.setViewTreeViewModelStoreOwner(this)
@@ -116,19 +126,30 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         when(intent?.action) {
             ACTION_HIDE -> hideAll()
             ACTION_RESTORE -> {
+                permit = null
                 projectionPending = false
                 captureInFlight = false
                 ensureBubble(); hidePanel()
             }
             ACTION_SHOW_RESULT -> { ensureBubble(); showPanel(PanelMode.RESULT) }
             ACTION_SHOW_CROP -> {
+                if (!projectionPending) {
+                    intent.getStringExtra(EXTRA_CROP_PATH)?.let { CaptureStorage.discard(this, it) }
+                    return START_NOT_STICKY
+                }
                 projectionPending = false
                 captureInFlight = false
                 val path = intent.getStringExtra(EXTRA_CROP_PATH)
                 if (path.isNullOrBlank()) { ensureBubble() }
-                else handler.postDelayed({ handleCapturedScreen(path) }, 220)
+                else {
+                    val serial = captureSerial
+                    handler.postDelayed({
+                        if (serial == captureSerial) handleCapturedScreen(path)
+                        else CaptureStorage.discard(this, path)
+                    }, 220)
+                }
             }
-            ACTION_STOP -> { hideAll(); stopSelf() }
+            ACTION_STOP -> { ++captureSerial; permit = null; StudyEngine.revokeFrame(); hideAll(); stopSelf() }
             else -> ensureBubble()
         }
         return START_STICKY
@@ -149,12 +170,18 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                 .coerceIn(dp(42),(display.heightPixels-size-dp(40)).coerceAtLeast(dp(42)))
         }
         bubbleParams=lp
-        val view=ComposeView(this).apply {
+        // ComposeView is a ViewGroup: its Compose child can consume the stream
+        // before a View.OnTouchListener attached to the group receives ACTION_DOWN.
+        // Intercept on the orb's own 54dp surface only, keeping one owner through UP.
+        val view = object : android.widget.FrameLayout(this) {
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
+        }
+        attachOwners(view) // WindowRecomposer resolves lifecycle owners from the window root.
+        view.addView(ComposeView(this).apply {
             attachOwners(this)
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            alpha = 1f
             setContent { FloatingOrb(orbPressed, orbRippleSerial) }
-        }
+        })
         installOrbGestures(view)
         try { wm.addView(view,lp); bubble=view }
         catch (_: Exception) { bubble=null }
@@ -169,6 +196,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
             val lp=bubbleParams ?: return@setOnTouchListener false
             when(event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    trace("orb.down")
+                    dockMotion?.cancel()
                     startX=event.rawX;startY=event.rawY;lastX=startX;lastY=startY
                     moving=false; held=false
                     deleteGestureActive = false
@@ -231,6 +260,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    trace("orb.up moving=$moving held=$held")
                     orbPressed = false
                     holdTask?.let(handler::removeCallbacks)
                     if (OrbDismissGesture.shouldDismiss(held, moving, deleteArmed)) {
@@ -246,7 +276,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                         deleteGestureActive = false
                         val maxX=(resources.displayMetrics.widthPixels-bubbleSize-dp(10)).coerceAtLeast(0)
                         val target=if(lp.x < maxX/2) dp(10) else maxX
-                        ValueAnimator.ofInt(lp.x,target).apply {
+                        dockMotion = ValueAnimator.ofInt(lp.x,target).apply {
                             duration=240
                             addUpdateListener { anim ->
                                 if(bubble===view) { lp.x=anim.animatedValue as Int;wm.updateViewLayout(view,lp) }
@@ -362,12 +392,14 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     private fun startCapture() {
         if (captureInFlight || projectionPending) return
         captureInFlight = true
+        snapshotConsent()
         val request = ++captureSerial
         val route = CaptureRouting.choose(
             androidApi = Build.VERSION.SDK_INT,
             enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                 LumiScreenshotAccessibilityService.isEnabled(this) else false,
             connected = LumiScreenshotAccessibilityService.isReady())
+        trace("route=$route")
         when (route) {
             CaptureRoute.ACCESSIBILITY -> captureAccessibility(request)
             CaptureRoute.WAIT_FOR_SERVICE -> handler.postDelayed({
@@ -397,8 +429,10 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                 captureUnavailable(request, "无障碍截图响应超时。请稍后重试，或在工具台选择系统授权截图。")
             }
             handler.postDelayed(timeout, 4000)
+            trace("accessibility.request retry=$retried")
             LumiScreenshotAccessibilityService.capture(
                 onSuccess = { path ->
+                    trace("accessibility.frame received owned=${CaptureStorage.owned(this,path)}")
                     handler.removeCallbacks(timeout)
                     if (request == captureSerial && captureInFlight) {
                         captureInFlight = false
@@ -406,6 +440,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     } else runCatching { java.io.File(path).delete() }
                 },
                 onFailure = { message ->
+                    trace("accessibility.failure")
                     handler.removeCallbacks(timeout)
                     if (request == captureSerial && captureInFlight) {
                         // Rate-limit errors are temporary; retry once before prompting.
@@ -417,7 +452,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         }, 230)
     }
 
-    /** Capture once. Vision-capable models default to the direct one-request image path.
+    /** Capture once. A foreground tap, matching opt-in and fresh frame are all required.
      * Otherwise preserve the original v0.5.7 auto-OCR / manual-crop paths. */
     private fun handleCapturedScreen(path: String) {
         ensureBubble()
@@ -425,12 +460,25 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
         val selected = StudyEngine.settings.models().firstOrNull {
             it.id == StudyEngine.settings.selected
         }
+        val intent = permit
+        permit = null
+        if (!com.lumi.floatstudy.capture.CaptureStorage.owned(this, path)) {
+            Toast.makeText(this, "截图已过期，请重新截图", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val allowed = CapturePreferences.allowed(this, selected)
+        val direct = intent?.consume(allowed, android.os.SystemClock.elapsedRealtime()) == true
+        trace("capture.route direct=$direct consent=${allowed != null}")
+        if (!direct && (allowed != null || intent?.target != null)) {
+            showCrop(path) // Never silently change the selected destination after the tap.
+            return
+        }
         when (com.lumi.floatstudy.capture.ScreenshotDecision.choose(
-            modelSupportsImages = selected?.vision == true,
-            directVision = CapturePreferences.isDirectVision(this),
+            modelSupportsImages = selected?.acceptsImages == true,
+            directVision = direct,
             automaticOcr = CapturePreferences.isAutomatic(this))) {
             com.lumi.floatstudy.capture.ScreenshotAction.DIRECT_IMAGE -> {
-                StudyEngine.solveImage(path)
+                StudyEngine.solveImage(path, requireNotNull(allowed))
                 showPanel(PanelMode.RESULT)
             }
             com.lumi.floatstudy.capture.ScreenshotAction.AUTO_OCR -> {
@@ -460,6 +508,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
 
     private fun startLegacyCapture() {
         if (projectionPending) return
+        if (!captureInFlight) snapshotConsent()
         ++captureSerial // invalidates late accessibility results
         captureInFlight = false
         projectionPending = true
@@ -478,6 +527,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
 
     private fun showCrop(path: String) {
         val bitmap = BitmapFactory.decodeFile(path)
+        java.io.File(path).delete()
         if (bitmap == null) { ensureBubble(); bubble?.visibility = View.VISIBLE; return }
         closeCrop()
         cropBitmap = bitmap
@@ -501,7 +551,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     try {
                         val cropped = Bitmap.createBitmap(bitmap, x0, y0, x1-x0, y1-y0)
                         val croppedPath = try { CaptureStorage.save(this@OverlayService, cropped) }
-                            finally { cropped.recycle() }
+                            finally { if (cropped !== bitmap) cropped.recycle() }
                         closeCrop()
                         ensureBubble(); bubble?.visibility = View.VISIBLE
                         StudyEngine.recognizeAndSolve(croppedPath)
@@ -739,6 +789,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
     }
 
     private fun hideAll() {
+        dockMotion?.cancel(); dockMotion = null
         deleteZone?.let { runCatching { wm.removeViewImmediate(it) } }; deleteZone = null
         deleteArmed = false
         deleteGestureActive = false

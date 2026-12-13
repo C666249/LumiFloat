@@ -10,6 +10,8 @@ import android.os.Build
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 
 /** Opt-in, user-initiated screen capture only: no event inspection or autonomous monitoring. */
 class LumiScreenshotAccessibilityService : AccessibilityService() {
@@ -51,7 +53,9 @@ class LumiScreenshotAccessibilityService : AccessibilityService() {
                 return
             }
             try {
-                service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor,
+                // Keep HardwareBuffer copy/JPEG compression off the WindowManager + Compose thread.
+                // All UI decisions still return to Main and revalidate the live service.
+                service.takeScreenshot(Display.DEFAULT_DISPLAY, Dispatchers.IO.asExecutor(),
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                             val buffer = screenshot.hardwareBuffer
@@ -62,18 +66,29 @@ class LumiScreenshotAccessibilityService : AccessibilityService() {
                                 val bitmap = hardware.copy(Bitmap.Config.ARGB_8888, false)
                                     ?: throw IllegalStateException("屏幕图像复制失败")
                                 hardware.recycle()
-                                try { onSuccess(CaptureStorage.save(service, bitmap)) }
-                                finally { bitmap.recycle() }
+                                val saved = try { CaptureStorage.save(service, bitmap) }
+                                    finally { bitmap.recycle() }
+                                service.mainExecutor.execute {
+                                    if (connected === service) onSuccess(saved)
+                                    else {
+                                        CaptureStorage.discard(service, saved)
+                                        onFailure("截图权限或服务已变化，请重新截图")
+                                    }
+                                }
                             } catch (e: Exception) {
-                                onFailure("截图失败：${e.localizedMessage ?: "无法读取画面"}")
+                                if (service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                                    android.util.Log.w("LumiCapture", "bitmap.failure: ${e.javaClass.simpleName}")
+                                service.mainExecutor.execute { onFailure("截图失败：无法读取画面") }
                             } finally { buffer.close() }
                         }
                         override fun onFailure(errorCode: Int) {
-                            onFailure(when (errorCode) {
+                            if (service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                                android.util.Log.w("LumiCapture", "screenshot.failure code=$errorCode")
+                            service.mainExecutor.execute { onFailure(when (errorCode) {
                                 AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "操作过快，请稍后重新截图"
                                 AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> "无障碍服务已失去权限，请重新开启"
                                 else -> "无障碍截图失败（错误码 $errorCode），可在工具台使用系统授权截图"
-                            })
+                            }) }
                         }
                     })
             } catch (e: Exception) { onFailure("截图无法启动：${e.localizedMessage ?: "未知错误"}") }

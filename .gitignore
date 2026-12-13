@@ -19,3 +19,7 @@ release-signing.properties
 *.key
 .env
 .env.*
+
+.kotlin/
+
+/app/src/test/resources/lumi-vision-qa.jpg

@@ -50,13 +50,14 @@ fun LatticeThinking(
             }
         }
     }
-    val cycle = rememberInfiniteTransition(label = "lattice-orbit")
-    val phase by cycle.animateFloat(
-        0f, 9f, infiniteRepeatable(
-            animation = tween(if (reduce) 8000 else 2180, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "lattice-progress"
-    )
+    // No infinite recomposition after a terminal reply. Smooth periodic trail instead
+    // of nine discrete opacity jumps at each tick or transition boundary.
+    val phase = if (working && !reduce) {
+        val cycle = rememberInfiniteTransition(label = "lattice-orbit")
+        cycle.animateFloat(0f, 9f, infiniteRepeatable(
+            tween(2180, easing = LinearEasing), RepeatMode.Restart),
+            label = "lattice-progress").value
+    } else 0f
     val order = remember { intArrayOf(0, 1, 2, 7, 8, 3, 6, 5, 4) }
     val elapsed = if (working) liveElapsed else completedElapsedMs
     val duration = elapsed?.let { String.format(Locale.US, "%.1f", it / 1000f) }
@@ -86,7 +87,9 @@ fun LatticeThinking(
                             ), label = "lattice-dot-color-$row-$col"
                         )
                         val wrapped = ((phase - ordinal + 9f) % 9f)
-                        val runningAlpha = if (wrapped < 1f) 1f else if (wrapped < 2.3f) .48f else .16f
+                        val distance = minOf(wrapped, 9f - wrapped)
+                        val pulse = (1f - distance / 2.4f).coerceIn(0f, 1f)
+                        val runningAlpha = .22f + .78f * pulse * pulse * (3f - 2f * pulse)
                         Box(Modifier.size(3.5.dp)
                             .alpha(if (working && !reduce) runningAlpha else 1f)
                             .background(animatedColor.copy(alpha = if (!working && !finished && !failed) .35f else 1f), CircleShape))

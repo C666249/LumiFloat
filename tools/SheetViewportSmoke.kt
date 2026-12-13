@@ -4,9 +4,14 @@ import kotlin.math.abs
 
 fun main() {
     val g = SheetViewportGeometry
-    check(g.maxHeightDp(800f) == 400f)
-    check(g.maxHeightDp(1800f) == 480f)
-    check(g.maxHeightDp(300f) == 210f)
+    // 0.5.4 replaced the older half-screen viewport with 3/5 (230–620dp).
+    // Retain the density, bottom-anchor and preview interpolation checks below.
+    check(abs(g.maxHeightDp(800f) - 480f) < .01f)
+    check(g.maxHeightDp(1800f) == 620f)
+    check(g.maxHeightDp(300f) == 230f)
+    for (height in 400..1000 step 25) {
+        check(abs(g.maxHeightDp(height.toFloat()) - height * 3f / 5f) < .01f)
+    }
     for (density in listOf(1f, 2.625f, 3.5f)) {
         for (h in listOf(102f, 133f, 209f, 309f, 400f)) {
             val extent = g.viewportPx(h,density,3000)
