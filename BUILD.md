@@ -1,4 +1,8 @@
-# v0.5.8 构建补充（最重要）
+# 0.5.10 · 构建入口
+
+请优先查看 [Actions 与固定签名](docs/GITHUB_ACTIONS_SIGNED_RELEASE.md)、[验证条件](docs/VISION_VALIDATION.md) 和 [0.5.10 说明](RELEASE_NOTES_0.5.10.md)。以下为早期版本的独立留档。旧版直传开关的默认值不是 0.5.10 的授权记录。
+
+# v0.5.8 构建补充
 
 - **保留签名**：用与你现有安装包一致的原始 keystore。Release 配置见 `docs/SIGNING_AND_RELEASE.md`。没有原签名密钥时，不能承诺可覆盖安装。
 - **App 内更新**：需实际创建公开仓库、发布 Release tag 和原签名 APK；详见 `docs/GITHUB_RELEASE_UPDATE.md`。
