@@ -8,5 +8,6 @@ class LumiApp : Application() {
         super.onCreate()
         StudyEngine.init(this)
         com.lumi.floatstudy.capture.CaptureStorage.cleanup(this)
+        com.lumi.floatstudy.updates.InstallHandoff.cleanup(this)
     }
 }

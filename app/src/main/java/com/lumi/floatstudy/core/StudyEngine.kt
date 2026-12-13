@@ -195,20 +195,25 @@ object StudyEngine {
     /** A direct screen tap (persisted destination opt-in) or confirmed shared file (one-shot only).
      * No OCR, no history-based image reuse and no automatic model fallback. */
     fun solveImage(path: String, target: VisionTarget) {
-        if (frame?.path == path || !CaptureStorage.owned(app, path)) return
-        startImages(target, wholeScreen = true, count = 1) { path }
+        if (frame?.path == path) return
+        if (!CaptureStorage.owned(app, path) || CapturePreferences.allowed(app) != target) {
+            CaptureStorage.discard(app, path)
+            return
+        }
+        startImages(target, wholeScreen = true, count = 1, prepared = path) { path }
     }
 
     fun solveShared(uris: List<android.net.Uri>, target: VisionTarget) {
         val images = uris.distinct()
         require(images.size in 1..6)
         startImages(target, wholeScreen = false, count = images.size) { index ->
-            withContext(Dispatchers.IO) { CaptureStorage.importImage(app, images[index]) }
+            CaptureStorage.importImage(app, images[index])
         }
     }
 
     private fun startImages(target: VisionTarget, wholeScreen: Boolean, count: Int,
-                            retry: RetryFrame? = null, source: suspend (Int) -> String) {
+                            retry: RetryFrame? = null, prepared: String? = null,
+                            source: (Int) -> String) {
         if (retry == null) discardFrame()
         chatGeneration++; chatJob?.cancel()
         runJob?.cancel()
@@ -217,6 +222,7 @@ object StudyEngine {
         fun authorised(): Boolean = seq == generation && target == VisionTarget.from(CapturePreferences.selected()) &&
             (!wholeScreen || target == CapturePreferences.allowed(app))
         if (model == null || !authorised()) {
+            prepared?.let { CaptureStorage.discard(app, it) }
             discardFrame()
             _ui.value = WorkUi(stage = WorkStage.FAILED, selectedModel = settings.selected,
                 error = "模型或授权已变更，未发送图片，请重新选择")
@@ -227,6 +233,9 @@ object StudyEngine {
             solveStartedElapsedMs = SystemClock.elapsedRealtime())
         runJob = scope.launch {
             val done = mutableListOf<Answer>()
+            // Capture before dispatch back to Main: cancellation between IO completion
+            // and continuation must not orphan an unopened user-selected frame.
+            var pending = prepared
             fun elapsed() = _ui.value.solveStartedElapsedMs?.let { SystemClock.elapsedRealtime() - it }
             try {
                 val key = settings.getKey(model.id)
@@ -235,11 +244,14 @@ object StudyEngine {
                     check(authorised()) { "当前模型或授权变更，已停止后续图片" }
                     _ui.value = _ui.value.copy(question = "正在识题 · ${index + 1}/$count",
                         batchResults = done.toList())
-                    val path = source(index)
+                    val path = prepared ?: retry?.path ?: withContext(Dispatchers.IO) {
+                        source(index).also { pending = it }
+                    }
                     ensureActive()
                     check(CaptureStorage.owned(app, path) && authorised()) { "图片或授权已过期，未发送" }
                     val now = SystemClock.elapsedRealtime()
                     frame = retry ?: RetryFrame(path, target, now, wholeScreen)
+                    pending = null
                     check(frame?.matches(target, now) == true) { "题图已过期，请重新截图" }
                     _ui.value = _ui.value.copy(screenshotPath = path)
                     val result = client.solveImage(model, key, path)
@@ -257,7 +269,8 @@ object StudyEngine {
             } catch (_: CancellationException) { /* cancel() advances generation and releases the frame */ }
             catch (e: Exception) {
                 if (seq != generation) return@launch
-                if (!authorised() || count > 1) discardFrame()
+                if (!authorised() || count > 1 || frame?.matches(target, SystemClock.elapsedRealtime()) == false)
+                    discardFrame()
                 frame?.let { active ->
                     expiry = scope.launch {
                         delay((RetryFrame.TTL_MS - (SystemClock.elapsedRealtime() - active.issuedMs)).coerceAtLeast(0))
@@ -271,6 +284,8 @@ object StudyEngine {
                 _ui.value = _ui.value.copy(stage = WorkStage.FAILED, batchResults = done.toList(),
                     question = "视觉识题", error = details + (reason ?: "视觉识题失败"),
                     solveElapsedMs = elapsed(), solveStartedElapsedMs = null)
+            } finally {
+                pending?.let { CaptureStorage.discard(app, it) }
             }
         }
     }

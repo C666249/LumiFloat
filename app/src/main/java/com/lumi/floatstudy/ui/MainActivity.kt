@@ -3,7 +3,6 @@ package com.lumi.floatstudy.ui
 import android.Manifest
 import android.app.*
 import android.content.*
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -57,7 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if(Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
-        processShare(intent)
+        if (savedInstanceState == null) processShare(intent)
         setContent { LumiTheme { AppHome(hasOverlay.value, hasAccess.value,
             ::requestOverlay, ::requestAccessibility, ::openBackgroundSettings,
             ::startOrb, ::stopOrb, ::openStudyChat) } }
@@ -129,7 +128,7 @@ class MainActivity : ComponentActivity() {
                 "将依次发送给 ${model?.title}（${target?.endpoint}）。每张最多一次请求，可能含隐私信息，或产生模型费用。不会自动发送其他图片。"
                 else "请先开启悬浮窗并配置视觉模型。单张图片也可以先手动框选。")
             .setNegativeButton("取消", null)
-        if (ready && target != null) dialog.setPositiveButton("发送并识题") { _, _ ->
+        if (ready) dialog.setPositiveButton("发送并识题") { _, _ ->
             if (!Settings.canDrawOverlays(this) || target != VisionTarget.from(CapturePreferences.selected())) {
                 Toast.makeText(this,"权限或模型已更改，请重新分享",Toast.LENGTH_SHORT).show()
                 return@setPositiveButton
@@ -359,6 +358,7 @@ private fun UpdateCenter() {
     val state by AppUpdater.state.collectAsState()
     var repo by remember { mutableStateOf(UpdateRepository.get(context)) }
     var editRepo by remember { mutableStateOf(false) }
+    val isBusy = state.phase in setOf(Phase.CHECKING, Phase.DOWNLOADING, Phase.VERIFYING)
     GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LumiIconTile({ Icon(Icons.Rounded.SystemUpdate, null, tint = Lavender) })
@@ -368,7 +368,7 @@ private fun UpdateCenter() {
                 Text("当前 v" + (LocalContext.current.packageManager.getPackageInfo(LocalContext.current.packageName, 0).versionName ?: "未知") + " · GitHub Release", color = SoftText,
                     style = MaterialTheme.typography.labelSmall)
             }
-            TextButton(onClick = { editRepo = true }) { Text("来源") }
+            TextButton(enabled = !isBusy, onClick = { editRepo = true }) { Text("来源") }
         }
         Spacer(Modifier.height(8.dp))
         if (state.phase != Phase.IDLE) {
@@ -384,7 +384,6 @@ private fun UpdateCenter() {
             }
             Spacer(Modifier.height(9.dp))
         }
-        val isBusy = state.phase == Phase.CHECKING || state.phase == Phase.DOWNLOADING
         OutlinedButton(modifier = Modifier.fillMaxWidth(),
             enabled = !isBusy,
             onClick = {
@@ -401,6 +400,7 @@ private fun UpdateCenter() {
                 Phase.AVAILABLE -> "下载签名更新"
                 Phase.READY -> "安装更新"
                 Phase.CHECKING -> "正在检查…"
+                Phase.VERIFYING -> "正在核验…"
                 Phase.DOWNLOADING -> "正在下载 · ${state.progress}%"
                 else -> "检查更新"
             })

@@ -52,8 +52,8 @@ class CropActivity : ComponentActivity() {
                         val w = (x1-x0).coerceAtLeast(1)
                         val h = (y1-y0).coerceAtLeast(1)
                         val clipped = Bitmap.createBitmap(bitmap,x0,y0,w,h)
-                        val path = CaptureStorage.save(this,clipped)
-                        clipped.recycle()
+                        val path = try { CaptureStorage.save(this,clipped) }
+                            finally { if (clipped !== bitmap) clipped.recycle() }
                         StudyEngine.recognizeAndSolve(path)
                         startService(Intent(this, OverlayService::class.java)
                             .setAction(OverlayService.ACTION_SHOW_RESULT))
@@ -63,6 +63,11 @@ class CropActivity : ComponentActivity() {
             }
         }
     }
+    override fun onDestroy() {
+        if (isFinishing) intent.getStringExtra(EXTRA_PATH)?.let { CaptureStorage.discard(this,it) }
+        super.onDestroy()
+    }
+
     private fun showBubble() = startService(Intent(this, OverlayService::class.java)
         .setAction(OverlayService.ACTION_RESTORE))
 }

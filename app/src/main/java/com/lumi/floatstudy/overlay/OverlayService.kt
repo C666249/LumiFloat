@@ -129,7 +129,10 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
             }
             ACTION_SHOW_RESULT -> { ensureBubble(); showPanel(PanelMode.RESULT) }
             ACTION_SHOW_CROP -> {
-                if (!projectionPending) return START_NOT_STICKY
+                if (!projectionPending) {
+                    intent.getStringExtra(EXTRA_CROP_PATH)?.let { CaptureStorage.discard(this, it) }
+                    return START_NOT_STICKY
+                }
                 projectionPending = false
                 captureInFlight = false
                 val path = intent.getStringExtra(EXTRA_CROP_PATH)
@@ -138,6 +141,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewM
                     val serial = captureSerial
                     handler.postDelayed({
                         if (serial == captureSerial) handleCapturedScreen(path)
+                        else CaptureStorage.discard(this, path)
                     }, 220)
                 }
             }

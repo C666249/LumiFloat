@@ -35,6 +35,11 @@ internal object VisionWire {
                 .put(JSONObject().put("role", "system").put("content", system))
                 .put(JSONObject().put("role", "user").put("content", content)))
 
+        // DeepSeek documents JSON Output. Agnes' hosted 3.0 page documents
+        // standard chat and content blocks; do not send unsupported extensions.
+        if (java.net.URI(endpoint).host.equals("api.deepseek.com", true)) {
+            body.put("response_format", JSONObject().put("type", "json_object"))
+        }
         return createRequest(endpoint, key, body)
     }
     fun createRequest(endpoint: String, key: String, body: JSONObject): Request {
@@ -63,7 +68,7 @@ internal object VisionWire {
         val choice = choices.getJSONObject(0)
         require(choice.optString("finish_reason") == "stop") { "模型未正常完成识题（可能被截断），请重试" }
         val message = choice.getJSONObject("message")
-        require(message.isNull("tool_calls") && message.isNull("function_call") &&
+        require(message.opt("role") == "assistant" && message.isNull("tool_calls") && message.isNull("function_call") &&
             message.isNull("refusal")) { "收到非识题回复，未保存" }
         val content = message.opt("content") as? String
         require(!content.isNullOrBlank()) { "模型没有返回有效内容" }

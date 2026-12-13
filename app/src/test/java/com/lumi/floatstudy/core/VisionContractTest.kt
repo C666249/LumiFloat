@@ -41,6 +41,7 @@ class VisionContractTest {
         assertNull(VisionTarget.from(textOnly))
         assertNull(VisionTarget.from(agnes.copy(baseUrl="http://invalid")))
         assertNull(VisionTarget.from(agnes.copy(vision=false)))
+        assertNull(VisionTarget.from(agnes.copy(modelId="agnes-image-2.1-flash")))
         assertTrue(textOnly.copy(modelId="deepseek-flash").acceptsImages)
         assertThrows(IllegalArgumentException::class.java) { VisionWire.request(textOnly,"k",byteArrayOf(1)) }
     }
@@ -60,6 +61,10 @@ class VisionContractTest {
         val payload = parts.getJSONObject(1).getJSONObject("image_url").getString("url")
         assertEquals("data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(image),payload)
         assertFalse(body.toString().contains("fixture-only"))
+        assertFalse(body.has("response_format"))
+        val ds = VisionWire.request(textOnly.copy(modelId="deepseek-flash"),"fixture-only",image)
+        val dsBody = JSONObject(Buffer().also(ds.body!!::writeTo).readUtf8())
+        assertEquals("json_object",dsBody.getJSONObject("response_format").getString("type"))
         assertThrows(IllegalArgumentException::class.java) { VisionWire.request(agnes,"k",ByteArray(VisionWire.MAX_JPEG + 1)) }
     }
     @Test fun oneCompleteUnambiguousAnswer() {
@@ -83,6 +88,9 @@ class VisionContractTest {
             if (name == "reasoning_content") message.remove("content")
             malformed.add(obj.toString())
         }
+        malformed.add(envelope(valid).apply {
+            getJSONArray("choices").getJSONObject(0).getJSONObject("message").put("role","system")
+        }.toString())
         malformed.forEach { assertTrue("Rejected: $it",runCatching { VisionWire.answer(it,agnes) }.isFailure) }
     }
 }

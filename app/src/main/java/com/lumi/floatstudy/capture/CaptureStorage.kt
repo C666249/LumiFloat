@@ -13,6 +13,11 @@ object CaptureStorage {
         folder(context).listFiles()?.filter { it.name.startsWith("clip_") &&
             now - it.lastModified() !in 0 until RetryFrame.TTL_MS }?.forEach { it.delete() }
     }
+    fun discard(context: Context, path: String) {
+        val file = File(path)
+        if (file.parentFile == folder(context) && file.name.startsWith("clip_") &&
+            file.isFile && file.canonicalPath == file.absolutePath) file.delete()
+    }
     fun owned(context: Context, path: String): Boolean {
         val file = File(path)
         return file.parentFile == folder(context) && file.name.startsWith("clip_") &&

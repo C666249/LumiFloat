@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: lumi-stable-release
@@ -18,12 +19,26 @@ concurrency:
 
 jobs:
   stable:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'C666249/LumiFloat'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     environment: lumi-stable-release
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require reviewed source and passing QA for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          python3 -B tools/test_stable_channel.py
+          for gate in android-vision-qa.yml android-vision-live.yml; do
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$gate/runs?head_sha=$GITHUB_SHA&branch=main&status=success&per_page=1" --jq '.total_count')"
+            [[ "$count" -gt 0 ]] || { echo "BLOCKED: run $gate on this main revision first."; exit 1; }
+          done
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -56,13 +71,14 @@ jobs:
             echo 'BLOCKED: expected original installed certificate SHA256 is not configured in environment variables.' >&2
             exit 1
           }
+          umask 077
           printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/lumi-original.jks"
           chmod 600 "$RUNNER_TEMP/lumi-original.jks"
-          keytool -list -v -keystore "$RUNNER_TEMP/lumi-original.jks" -alias "$KEY_ALIAS" -storepass "$STORE_PASS" \
+          keytool -list -v -keystore "$RUNNER_TEMP/lumi-original.jks" -alias "$KEY_ALIAS" -storepass:env STORE_PASS \
             | grep 'SHA256:' | head -n 1 | awk '{print $2}' | tr -d ':' | tr '[:lower:]' '[:upper:]' > "$RUNNER_TEMP/candidate-cert"
           EXPECTED="$(printf '%s' "$EXPECTED_CERT" | tr -d ': \r\n' | tr '[:lower:]' '[:upper:]')"
           CANDIDATE="$(cat "$RUNNER_TEMP/candidate-cert")"
-          test "$EXPECTED" = "$CANDIDATE" || {
+          [[ "$EXPECTED" =~ ^[0-9A-F]{64}$ ]] && test "$EXPECTED" = "$CANDIDATE" || {
             echo 'BLOCKED: keystore certificate DOES NOT match historical installed Stable certificate.' >&2
             rm -f "$RUNNER_TEMP/lumi-original.jks"
             exit 1
@@ -83,7 +99,7 @@ jobs:
           gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*-Release.apk' -print -quit)"
           test -s "$APK"
-          BADGING="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -m1 '^package:')"
+          BADGING="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | sed -n '1p')"
           VERSION="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
           CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
           test -n "$VERSION" && test -n "$CODE"
@@ -101,10 +117,16 @@ jobs:
           mkdir -p out
           NAME="LumiFloat-Stable-V${VERSION}-Release.apk"
           cp "$APK" "out/$NAME"
-          (cd out && sha256sum "$NAME" > SHA256SUMS.txt)
+          python3 tools/stable_channel.py out "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$VERSION" "$CODE" "$ACTUAL_CERT"
+          (cd out && sha256sum "$NAME" stable-update.json > SHA256SUMS.txt)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "certificate=$ACTUAL_CERT" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "apk=out/$NAME" >> "$GITHUB_OUTPUT"
           echo "APK package/version/signature verified; original signing identity retained."
+      - name: Remove transient signing inputs also on failure
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lumi-original.jks" "$RUNNER_TEMP/candidate-cert"
       - uses: actions/upload-artifact@v4
         with:
           name: LumiFloat-v${{ steps.verify.outputs.version }}-Stable-ORIGINAL-SIGNED
@@ -119,14 +141,35 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${{ steps.verify.outputs.version }}"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "BLOCKED: release $TAG already exists; never silently replace a version." >&2
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            echo "BLOCKED: tag $TAG already exists; do not replace it." >&2
             exit 1
           fi
           NOTES="RELEASE_NOTES_${{ steps.verify.outputs.version }}.md"
           test -s "$NOTES" || { echo 'Release notes missing' >&2; exit 1; }
-          gh release create "$TAG" "${{ steps.verify.outputs.apk }}" 'out/SHA256SUMS.txt' \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "LumiFloat Stable $TAG" --notes-file "$NOTES" --latest
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets,url
-          echo 'Release created. Review downloaded asset fingerprint on real device before declaring rollout complete.'
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          if [[ -n "$previous" ]]; then
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern stable-update.json --dir prior
+            python3 tools/stable_channel.py out "$GITHUB_REPOSITORY" "$GITHUB_SHA" "${{ steps.verify.outputs.version }}" "${{ steps.verify.outputs.code }}" "${{ steps.verify.outputs.certificate }}" --previous prior/stable-update.json
+          fi
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          # A versioned draft is verified before it becomes the Stable pointer.
+          gh release create "$TAG" "${{ steps.verify.outputs.apk }}" out/SHA256SUMS.txt out/stable-update.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "LumiFloat Stable $TAG" --notes-file "$NOTES"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir staged
+          for asset in out/*; do cmp "$asset" "staged/${asset#out/}"; done
+          (cd staged && sha256sum -c SHA256SUMS.txt)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/stable-update.json" -o actual.json
+          cmp actual.json out/stable-update.json
+          url="$(jq -r '.apkUrl' actual.json)"
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o delivered.apk
+          cmp delivered.apk "${{ steps.verify.outputs.apk }}"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose delivered.apk
+          echo 'Released exact bytes and channel; verify in-place upgrade and data retention separately.'

@@ -15,8 +15,11 @@ data class AiModel(
         if (!vision || modelId.isBlank()) return false
         val endpoint = ApiUrl.endpoint(baseUrl) ?: return false
         val host = java.net.URI(endpoint).host.lowercase()
-        return if (host == "api.deepseek.com") modelId in setOf("deepseek-flash", "deepseek-v4-flash-vision-exp")
-        else true
+        return when (host) {
+            "api.deepseek.com" -> modelId in setOf("deepseek-flash", "deepseek-v4-flash-vision-exp")
+            "apihub.agnes-ai.com" -> modelId in setOf("agnes-3.0-flash", "agnes-2.5-flash", "agnes-2.0-flash")
+            else -> true // Only when explicitly enabled for this custom gateway.
+        }
     }
 }
 

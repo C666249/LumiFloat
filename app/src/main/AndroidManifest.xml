@@ -13,14 +13,7 @@
         android:usesCleartextTraffic="false"
         android:label="Lumi 悬浮学习"
         android:icon="@drawable/ic_lumi_launcher">
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/lumi_update_paths" />
-        </provider>
+        <receiver android:name=".updates.UpdateStatusReceiver" android:exported="false" />
         <activity android:name=".ui.MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
